@@ -22,6 +22,7 @@ export function toAuthorManifest(registration: ExtensionRegistration): Extension
     actions: registration.actions,
     routes,
     ...(registration.ui ? { ui: registration.ui } : {}),
+    ...(registration.core_permissions?.length ? { core_permissions: registration.core_permissions } : {}),
   };
 }
 

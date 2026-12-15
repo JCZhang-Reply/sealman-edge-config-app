@@ -7,6 +7,8 @@ vi.mock("@/api/edgeConfig/edgeConfigApiHooks", () => ({
   edgeConfigApiHooks: { useGetActions: () => ({ data: [{ name: "device.read" }, { name: "device.metadata.write" }] }) },
 }));
 
+vi.mock("@/generated/edge-administration/api", () => ({ edgeApi: { useQuery: () => ({ data: [] }) } }));
+
 import { ExtensionFormFields } from "./ExtensionFormFields";
 import { FormErrorSummary } from "./FormErrorSummary";
 import { draftFromRegistration, draftToRegistration, emptyDraft, emptyUpstream, type ExtensionFormDraft } from "./extensionFormTypes";

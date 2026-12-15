@@ -1,10 +1,12 @@
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ActionsEditor } from "./ActionsEditor";
+import { CorePermissionsEditor } from "./CorePermissionsEditor";
 import { RoutesEditor } from "./RoutesEditor";
 import { PanelsEditor } from "./PanelsEditor";
 import { UpstreamsEditor } from "./UpstreamsEditor";
 import { edgeConfigApiHooks } from "@/api/edgeConfig/edgeConfigApiHooks";
+import { edgeApi } from "@/generated/edge-administration/api";
 import { useMemo } from "react";
 import type { ExtensionFormDraft } from "./extensionFormTypes";
 
@@ -27,6 +29,8 @@ export function ExtensionFormFields({ draft, onChange, nameLocked, submitAttempt
   const catalog = edgeConfigApiHooks.useGetActions();
   const catalogActions = useMemo(() => (catalog.data ?? []).map((a) => a.name), [catalog.data]);
   const declaredActions = useMemo(() => draft.actions.map((a) => a.name.trim()).filter(Boolean), [draft.actions]);
+  // The installation decides which core permissions an extension may hold.
+  const grantable = edgeApi.useQuery("get", "/extensions/core-permissions", {}, { retry: false });
   return (
     <div className="space-y-6">
       <section>
@@ -68,6 +72,15 @@ export function ExtensionFormFields({ draft, onChange, nameLocked, submitAttempt
       <section>
         <SectionLabel>RBAC actions</SectionLabel>
         <ActionsEditor actions={draft.actions} onChange={(actions) => onChange({ ...draft, actions })} />
+      </section>
+
+      <section>
+        <SectionLabel>Core permissions</SectionLabel>
+        <CorePermissionsEditor
+          value={draft.core_permissions}
+          onChange={(core_permissions) => onChange({ ...draft, core_permissions })}
+          grantable={grantable.data}
+        />
       </section>
 
       <section>
