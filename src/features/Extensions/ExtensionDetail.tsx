@@ -3,7 +3,6 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "react-toastify";
 import {
-  ArrowLeft,
   Power,
   PowerOff,
   KeyRound,
@@ -54,7 +53,8 @@ import { isForbidden } from "@/lib/errors";
 import { extensionErrorMessages } from "./extensionErrors";
 import DeviceKeysCard from "./DeviceKeysCard";
 import { OneTimeKey } from "./OneTimeKeyDialog";
-import { isSupportedOutlet } from "./outlets/outlets";
+import { StickyBackButton } from "./StickyBackButton";
+import { isSupportedOutlet, SUPPORTED_OUTLETS } from "./outlets/outlets";
 
 const GuardedButton = withPermissionRequiredTooltip(Button);
 
@@ -131,12 +131,7 @@ function ExtensionDetailContent({ canRegister, canDeregister }: { canRegister: b
     }
   }
 
-  const backButton = (
-    <Button variant="outline" size="sm" className="h-7 px-2 bg-card" onClick={() => navigate("..")}>
-      <ArrowLeft className="h-4 w-4 mr-1" />
-      Extensions
-    </Button>
-  );
+  const backButton = <StickyBackButton label="Extensions" onClick={() => navigate("..")} />;
 
   if (isLoading) {
     return (
@@ -162,6 +157,10 @@ function ExtensionDetailContent({ canRegister, canDeregister }: { canRegister: b
   }
 
   const upstreamEntries = Object.entries(extension.upstreams ?? {});
+  const uiUpstreamEntry = upstreamEntries.find(([, spec]) => spec.type === "ui");
+  const uiUpstreamKey = uiUpstreamEntry?.[0];
+  const uiUpstream = uiUpstreamEntry?.[1].type === "ui" ? uiUpstreamEntry[1] : undefined;
+  const uiUpstreamStatus = uiUpstreamKey ? health.upstreams?.[uiUpstreamKey] : undefined;
 
   return (
     <div className="space-y-6">
@@ -243,10 +242,13 @@ function ExtensionDetailContent({ canRegister, canDeregister }: { canRegister: b
                     <TableCell>
                       <HealthDot status={status?.last_status} detail={status?.last_detail} lastCheckedAt={status?.last_checked_at} disabled={!extension.enabled} checkStartedAt={health.checkStartedAt} error={health.error} />
                     </TableCell>
-                    <TableCell className="font-medium">{key}</TableCell>
+                    <TableCell className="font-medium">
+                      {key}
+                      {key === uiUpstreamKey && <Badge variant="secondary" className="ml-2">UI bundle</Badge>}
+                    </TableCell>
                     <TableCell><Badge variant="outline">{spec.type}</Badge></TableCell>
                     <TableCell className="font-mono text-xs text-muted-foreground">
-                      {spec.type === "http" ? spec.base_url : spec.module_name}
+                      {spec.type === "iotedge" ? spec.module_name : spec.base_url}
                     </TableCell>
                     <TableCell className="text-muted-foreground text-sm">{status?.last_detail ?? "-"}</TableCell>
                   </TableRow>
@@ -299,38 +301,79 @@ function ExtensionDetailContent({ canRegister, canDeregister }: { canRegister: b
 
       {extension.routes.some((route) => route.visibility === "device") && <DeviceKeysCard name={extension.name} />}
 
-      {extension.ui && (
+      {(extension.ui || uiUpstream) && (
         <div className="space-y-2">
-          <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">UI</h3>
+          <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">User interface</h3>
           <div className="border rounded-lg overflow-hidden bg-card">
-            <div className="px-4 py-3 text-sm space-y-1 border-b">
-              <div><span className="text-muted-foreground">Entry: </span><span className="font-mono text-xs">{extension.ui.entry}</span></div>
-              <div><span className="text-muted-foreground">Remote name: </span><span className="font-mono text-xs">{extension.ui.remoteName}</span></div>
-            </div>
+            <dl className="grid gap-x-6 gap-y-1 px-4 py-3 text-sm sm:grid-cols-2 border-b">
+              <div><dt className="inline text-muted-foreground">Contract version: </dt><dd className="inline">{extension.ui?.contractVersion ?? 1}</dd></div>
+              <div>
+                <dt className="inline text-muted-foreground">Upstream: </dt>
+                <dd className="inline font-mono text-xs">{uiUpstreamKey ?? "not set"}</dd>
+                {uiUpstreamStatus && (
+                  <span className="ml-2 inline-flex items-center gap-1 align-middle">
+                    <HealthDot status={uiUpstreamStatus.last_status} detail={uiUpstreamStatus.last_detail} lastCheckedAt={uiUpstreamStatus.last_checked_at} disabled={!extension.enabled} checkStartedAt={health.checkStartedAt} error={health.error} />
+                    <span className="text-xs text-muted-foreground">
+                      {uiUpstreamStatus.last_checked_at ? `checked ${new Date(uiUpstreamStatus.last_checked_at).toLocaleString()}` : "not checked yet"}
+                      {uiUpstreamStatus.last_detail ? ` - ${uiUpstreamStatus.last_detail}` : ""}
+                    </span>
+                  </span>
+                )}
+              </div>
+              <div><dt className="inline text-muted-foreground">Entry: </dt><dd className="inline font-mono text-xs">{uiUpstream?.entry ?? "-"}</dd></div>
+              <div><dt className="inline text-muted-foreground">Remote name: </dt><dd className="inline font-mono text-xs">{uiUpstream?.remote_name ?? "-"}</dd></div>
+              {uiUpstream && (
+                <div className="sm:col-span-2">
+                  <dt className="inline text-muted-foreground">Required action: </dt>
+                  <dd className="inline">{uiUpstream.required_action ? <span className="font-mono text-xs">{uiUpstream.required_action}</span> : "none"}</dd>
+                </div>
+              )}
+            </dl>
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Target</TableHead>
-                  <TableHead>Placement</TableHead>
                   <TableHead>Label</TableHead>
+                  <TableHead>Outlet</TableHead>
+                  <TableHead>Module</TableHead>
+                  <TableHead>Path</TableHead>
+                  <TableHead>When</TableHead>
+                  <TableHead>Required action</TableHead>
                   <TableHead></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {extension.ui.contributions.map((c, i) => (
-                  <TableRow key={`${c.target}-${c.placement}-${i}`}>
-                    <TableCell className="font-mono text-xs">{c.target}</TableCell>
-                    <TableCell className="font-mono text-xs">{c.placement}</TableCell>
-                    <TableCell>{c.label}</TableCell>
-                    <TableCell>
-                      {!isSupportedOutlet(c.target, c.placement) && (
-                        <Badge variant="outline" className="text-amber-600 border-amber-600">
-                          Not available in this Sealman version
-                        </Badge>
-                      )}
-                    </TableCell>
+                {(extension.ui?.contributions ?? []).length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={7} className="text-center text-muted-foreground py-6">No panels defined.</TableCell>
                   </TableRow>
-                ))}
+                )}
+                {(extension.ui?.contributions ?? []).map((c, i) => {
+                  const outlet = SUPPORTED_OUTLETS.find((o) => o.target === c.target && o.placement === c.placement);
+                  return (
+                    <TableRow key={`${c.target}-${c.placement}-${i}`}>
+                      <TableCell>{c.label}</TableCell>
+                      <TableCell>
+                        <div>{outlet?.label ?? "Unsupported location"}</div>
+                        <div className="font-mono text-xs text-muted-foreground">{c.target} / {c.placement}</div>
+                      </TableCell>
+                      <TableCell className="font-mono text-xs">{c.module}</TableCell>
+                      <TableCell className="font-mono text-xs">{c.path ?? "-"}</TableCell>
+                      <TableCell className="text-xs">
+                        {c.when ? Object.entries(c.when).map(([key, values]) => (
+                          <div key={key}><span className="font-mono">{key}</span> = {values.join(" or ")}</div>
+                        )) : "-"}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground text-sm">{c.requiredAction ?? "-"}</TableCell>
+                      <TableCell>
+                        {!isSupportedOutlet(c.target, c.placement) && (
+                          <Badge variant="outline" className="text-amber-600 border-amber-600">
+                            Not available in this Sealman version
+                          </Badge>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
           </div>

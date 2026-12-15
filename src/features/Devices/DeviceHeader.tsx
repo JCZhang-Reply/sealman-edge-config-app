@@ -3,6 +3,7 @@ import type { ComponentType } from "react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { components } from "@/generated/edge-administration/types";
 import { getErrorMessage } from "@/lib/errors";
+import { overallState, type HeaderState } from "./deviceConnectionState";
 
 type DeviceDetailConnectionStatus = components["schemas"]["DeviceDetailConnectionStatus"];
 
@@ -42,16 +43,6 @@ function StatusIcon({ label, state, icon: Icon }: StatusIconProps) {
       <TooltipContent>{text}</TooltipContent>
     </Tooltip>
   );
-}
-
-type HeaderState = "online" | "offline" | "partial" | "unknown";
-
-function overallState(status?: DeviceDetailConnectionStatus): HeaderState {
-  if (!status) return "unknown";
-  const states = [status.iotEdgeRuntime, status.iotHub, status.sems];
-  if (states.every((s) => s === "Connected")) return "online";
-  if (states.every((s) => s === "Disconnected")) return "offline";
-  return "partial";
 }
 
 const STATE_STYLE: Record<HeaderState, { label: string; tint: string; dot: string; chip: string; sweep: string }> = {

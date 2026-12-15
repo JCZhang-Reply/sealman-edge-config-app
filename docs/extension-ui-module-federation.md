@@ -38,11 +38,12 @@ sequenceDiagram
   participant P as Host page (e.g. endpoint details)
   participant H as Host outlet code
   participant API as Sealman API
-  participant R as Remote (/ext-ui/acme/...)
+  participant R as Remote (/ext-ui/acme/..., via the API)
   P->>H: <ExtensionOutlet target="endpoint" placement="section" context={...}/>
-  H->>API: GET /extensions/ui (once, cached 60 s)
-  API-->>H: enabled extensions' ui sections,<br/>minus contributions the user lacks permission for
+  H->>API: GET /extensions/ui (once, cached 60 s, varies by Authorization)
+  API-->>H: enabled extensions' ui sections,<br/>minus UIs/contributions the user lacks permission for
   H->>H: keep contributions for this outlet<br/>whose "when" matches the context
+  H->>API: POST /ext-ui/_session (bearer JWT, app origin) -> asset cookie
   H->>R: load remoteEntry.js, then ./EndpointPanel (10 s timeout)
   H->>P: render panel in a card,<br/>inside an error boundary
 ```
@@ -51,16 +52,34 @@ sequenceDiagram
 2. `GET /extensions/ui` returns the `ui` sections of **enabled** extensions to any signed-in user. A contribution with `requiredAction` is left out for users without that permission.
 3. The host validates every entry again and silently drops invalid ones or ones for outlets it doesn't know.
 4. Each outlet picks its contributions, sorted by label, and filters them by `when`.
-5. The remote is registered with the federation runtime on first use. Its module is loaded once and cached.
+5. Before the remote is requested, the host makes sure an **asset session** exists (section 3a). The remote is then registered with the federation runtime on first use. Its module is loaded once and cached.
 6. The panel renders with `PanelProps`. If loading or rendering fails, only that card shows "‹label› unavailable".
+
+### 3a. How the bundle reaches the browser (asset sessions)
+
+Extension bundles are **never** requested from the extension's own server. Every file is requested from the app's origin under `/ext-ui/<extension-name>/...`, and one generic route sends that whole prefix to the Sealman API. The API authenticates the request, checks the current extension state and permission, and streams the file from the extension's private bundle server (its upstream of type `ui`).
+
+- **Session.** The host calls `POST /ext-ui/_session` on the **app origin** (never `VITE_API_URI`: the cookie must be host-only on the host that serves `/ext-ui/`) with the normal bearer token. The API answers with a `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/ext-ui/` cookie holding an opaque secret; only a hash is stored in PostgreSQL (`extension_asset_sessions`). No JWT and no refresh token is copied into it. The cookie works for assets only: all other API calls still need the bearer token.
+- **Lifetime.** At most 10 minutes (`EXTENSIONS_ASSET_SESSION_TTL_SECONDS`), never longer than the JWT that created or renewed it. The host renews it with the bearer token while an extension panel is mounted, and again when the tab regains focus. Renewing keeps the same cookie value. Logout (`DELETE /ext-ui/_session`) revokes it before the provider logout.
+- **Every request is checked again**: user exists, session not expired or revoked, token issuer unchanged, extension enabled, UI migrated, and the bundle permission (`required_action` of the `ui` upstream, none by default = any signed-in user). Removing the permission or disabling the extension affects the next request. Code that is already loaded in a tab stays loaded.
+- **One identity per browser profile.** The cookie is shared by all tabs. Tabs coordinate over a `BroadcastChannel`: when another tab establishes a session for a different account, this tab stops renewing and its next load shows "Another account is signed in in a different tab" with a "Use this account here" action. Account switches through the identity provider reach all tabs through the provider's own session.
+- **Errors.** A failed session shows its cause on the panel with a retry or reload action. A failed import is retried once after a forced renewal (covers a cookie revoked while the tab was idle); if that fails too, reload the page.
+- **No secrets in bundles.** Authorized users can download the bundle and its source maps. Hiding a panel (`contribution.requiredAction`) is not authorization: it only controls visibility; the API checks each operation.
 
 ## 4. The manifest `ui` section
 
 ```json
+"upstreams": {
+  "acme-ui": {
+    "type": "ui",
+    "base_url": "http://acme-ui:8080",
+    "entry": "/ext-ui/acme/remoteEntry.js",
+    "remote_name": "acme",
+    "required_action": null
+  }
+},
 "ui": {
   "contractVersion": 1,
-  "entry": "/ext-ui/acme/remoteEntry.js",
-  "remoteName": "acme",
   "contributions": [
     { "target": "endpoint", "placement": "section", "module": "./EndpointPanel", "label": "Acme" },
     { "target": "global", "placement": "section", "module": "./SettingsPanel", "label": "Acme",
@@ -69,15 +88,29 @@ sequenceDiagram
 }
 ```
 
-| Field | Rule |
+Where the bundle comes from is declared by an upstream of type **`ui`** (at most one per extension; it is never a target of routes). The `ui` section only lists the panels.
+
+| `ui` upstream field | Rule |
 |---|---|
-| `entry` | Same-origin path ending in `.js`. The remote is served from the **app's** domain (e.g. a proxy rule for `/ext-ui/acme/*`). |
-| `remoteName` | JS identifier, unique across extensions. Must equal the `name` in the remote's federation config. |
+| `base_url` | Private HTTP server that serves the bundle, in `EXTENSIONS_HTTP_UPSTREAM_ALLOWLIST`, without a path. It may be the same server as an `http` upstream (declare both). |
+| `entry` | Path ending in `.js` under `/ext-ui/<extension name>/` (the extension name must be letters, digits, `-` and `_`). Requested from the **app's** origin through the API; never an external URL. |
+| `remote_name` | JS identifier, unique across extensions. Must equal the `name` in the remote's federation config. |
+| `required_action` | Optional. Permission needed to **download the bundle**. Absent or `null`: any signed-in user. Separate from a contribution's `requiredAction`, which only hides a panel. |
+| `health_path` | Optional, defaults to `entry`, so **Check health** proves the entry file is reachable (it does not validate the bundle). |
+
+| `ui` field | Rule |
+|---|---|
+| `contractVersion` | `1`: the panel-props contract (section 6), unrelated to the delivery mechanism. A `ui` section needs a `ui` upstream. |
+
+| Contribution field | Rule |
+|---|---|
 | `module` | Starts with `./`, must be one of the remote's `exposes` keys. |
 | `label` | 1-60 characters. Card title, tab or nav entry text. |
 | `when` | Optional. Show only when context values match, e.g. `{ "deviceTypeId": ["gateway-x"] }`. |
 | `path` | Optional, for `page`/`tab`: the URL slug (`a-z`, `0-9`, `-`). Defaults to a slug of the label. |
 | `requiredAction` | Optional. Hide from users without this permission. |
+
+**Authoring in the app.** **Settings → Extensions → New / Edit**: add an upstream of type `ui` (base URL, entry, remote name, required action), then add panels under **UI panels** below the routes, each with an outlet select, label, module, path, required action and `when` conditions. Manifest import and export carry the same fields.
 
 ## 5. Outlets available today
 
@@ -237,12 +270,17 @@ export default function HelloPanel({ context }: PanelProps<EndpointContext>) {
   "schema_version": 1,
   "name": "hello",
   "description": "Hello world panel",
-  "upstreams": {},
+  "upstreams": {
+    "hello-ui": {
+      "type": "ui",
+      "base_url": "http://localhost:8100",
+      "entry": "/ext-ui/hello/remoteEntry.js",
+      "remote_name": "hello"
+    }
+  },
   "routes": [],
   "ui": {
     "contractVersion": 1,
-    "entry": "/ext-ui/hello/remoteEntry.js",
-    "remoteName": "hello",
     "contributions": [
       { "target": "endpoint", "placement": "section", "module": "./HelloPanel", "label": "Hello" }
     ]
@@ -253,20 +291,15 @@ export default function HelloPanel({ context }: PanelProps<EndpointContext>) {
 **Run it:**
 
 1. `cd ui && npm install && npm run build`. This writes `dist/remoteEntry.js` and `dist/assets/*`.
-2. Serve `dist/` at `https://app.localhost/ext-ui/hello/`. Any static server works, as long as the proxy routes that path to it. For example, with nginx and Traefik in the platform's compose file:
+2. Serve `dist/` from a **private** static server that answers `/ext-ui/hello/...`, for example nginx. Do not add a public route for it: the platform has one generic route for every extension (`app.localhost/ext-ui/` → Sealman API), and the API fetches the files. For the local layout (API on the host), publish the server on loopback only:
    ```yaml
    hello-ui:
      image: nginx:alpine
      volumes: ["../hello/ui/dist:/usr/share/nginx/html/ext-ui/hello:ro"]
-     labels:
-       - "traefik.enable=true"
-       - "traefik.http.routers.hello-ui.rule=Host(`app.localhost`) && PathPrefix(`/ext-ui/hello`)"
-       - "traefik.http.routers.hello-ui.priority=100"
-       - "traefik.http.routers.hello-ui.entrypoints=websecure"
-       - "traefik.http.routers.hello-ui.tls=true"
+     ports: ["127.0.0.1:8100:80"]
    ```
-   Check: `https://app.localhost/ext-ui/hello/remoteEntry.js` must return JavaScript.
-3. Register it: in the app, **Settings → Extensions → New**, paste `manifest.json`, save, then **enable** it.
+   The `hello-ui` upstream of the manifest (type `ui`, `"base_url": "http://localhost:8100"`) points the API at it.
+3. Register it: in the app, **Settings → Extensions → New**, paste `manifest.json`, save, then **enable** it. **Check health** should show the UI upstream healthy.
 4. Open any endpoint's details page (after up to 60 s, or reload). A card titled **Hello** shows the paragraph.
 
 ```
@@ -281,7 +314,7 @@ To put the same panel somewhere else, change only the contribution: `"target": "
 
 For Sealman developers who want extensions to appear somewhere new:
 
-1. Add the target/placement pair to `SUPPORTED_OUTLETS` in `outlets.ts`, and its context type to `sdk.ts`.
+1. Add the target/placement pair to `SUPPORTED_OUTLETS` in `outlets.ts` (with its friendly label, description and context fields, which the extension editor's location selector and `when` suggestions use), and its context type to `sdk.ts`.
 2. Place it on the page:
    - **section / replace**: `<ExtensionOutlet target=… placement=… context={…} onDataChanged={…} fallback={…} />`
    - **tab / page**: `useNavContributions(...)` for the menu entries, plus a route `x/:ext/:path/*` rendering `<RoutedExtensionPanel …/>`
@@ -293,7 +326,9 @@ No API change is needed: core doesn't keep a list of outlets. Older app versions
 
 - **Shared versions must match the host.** If the host upgrades React or React Query, remotes must follow, or they won't load.
 - **Re-copy `sdk.ts`** when the host contract changes.
-- **The remote must be same-origin** with the app; a URL on another domain is rejected.
+- **The remote is requested from the app's origin** (`/ext-ui/<name>/...`); a URL on another domain is rejected. Build it with `base: "/ext-ui/<name>/"`; the API forwards the path unchanged.
+- **Bundles are served `Cache-Control: no-store`.** The API replaces the static server's cache headers, so remote updates are picked up on the next load.
+- **Only `GET`/`HEAD`** of files under the bundle are served; redirects from the static server are refused, and query strings named like tokens or URLs are rejected.
 - **Failures are isolated**: a panel that throws or a remote that doesn't load within 10 s only affects its own card. Check the browser console for "Extension panel failed".
 - **No remount on context change**: the panel stays mounted when its context or sub-route changes, so react to new `context` values instead of only reading them on mount.
 
@@ -309,4 +344,6 @@ No API change is needed: core doesn't keep a list of outlets. Older app versions
 | Tabs and pages | `…/outlets/RoutedExtensionPanel.tsx`, `useNavContributions.ts` |
 | Federation runtime, shared libs, 10 s timeout | `…/outlets/federation.ts`, `lazyPanel.ts` |
 | Token-guarded `api` | `…/outlets/createExtensionApi.ts` |
-| `ui` validation, `GET /extensions/ui` (API) | `sealman-edge-config-api/extensions/registry.py`, `extensions/setup.py` |
+| Asset session (create, renew, revoke, cross-tab identity) | `…/outlets/assetSession.ts` |
+| `ui` editor (draft, validation, searchable location selector) | `src/features/Extensions/UiEditor.tsx`, `uiDraft.ts`, `OutletCombobox.tsx` |
+| `ui` validation, `GET /extensions/ui`, asset proxy (API) | `sealman-edge-config-api/extensions/registry.py`, `extensions/setup.py`, `extensions/assets.py` |

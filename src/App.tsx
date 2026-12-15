@@ -22,8 +22,12 @@ import TemplatesLayout from "./features/ModuleConfigTemplates/TemplatesLayout";
 import SealAgentSettings from "./pages/settings/SealAgentSettings";
 import AppearanceSettings from "./pages/settings/AppearanceSettings";
 import PlatformFunctionsSettings from "./pages/settings/PlatformFunctionsSettings";
+import DevicesSettings from "./pages/settings/DevicesSettings";
 import PresetTemplateVariablesSettings from "./pages/settings/PresetTemplateVariablesSettings";
-import { DeviceTemplateVariablesSection, IOTEDGE_AGENT_VARIABLES, IOTEDGE_REGISTRY_VARIABLES, SEALMAN_EMS_VARIABLES } from "./pages/settings/TemplatesSettings";
+import AzureIotEdgeSettings from "./pages/settings/AzureIotEdgeSettings";
+import SemsComplianceSettings from "./pages/settings/SemsComplianceSettings";
+import { DeviceTemplateVariablesSection, SEALMAN_EMS_VARIABLES, VPN_CONTAINER_CLIENT_VARIABLES } from "./pages/settings/TemplatesSettings";
+import { ContainerRegistriesSection, StaticComposeDeploymentsSection } from "./pages/settings/SemsRegistriesAndCompose";
 import DeploymentsLayout from "./pages/deployments/DeploymentsLayout";
 import AssetConfigurationLayout from "./pages/assetConfiguration/AssetConfigurationLayout";
 import AssetConfigurationAccess from "./pages/assetConfiguration/AssetConfigurationAccess";
@@ -37,7 +41,8 @@ import { PERMISSION_KEYS } from "./features/authorization/permissions/permission
 import RoutedExtensionPanel from "./features/Extensions/outlets/RoutedExtensionPanel";
 import { useOutletUser } from "./features/Extensions/outlets/useOutletUser";
 import { useAuth } from "./auth";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { installAssetSessionListeners, setAssetIdentity } from "./features/Extensions/outlets/assetSession";
 import { NewUserCheck } from "./components/NewUserCheck";
 import Authorization from "./features/authorization/Authorization";
 import Teams from "./features/authorization/Teams";
@@ -45,6 +50,12 @@ import Roles from "./features/authorization/Roles";
 import Scopes from "./features/authorization/Scopes";
 import Users from "./features/authorization/Users";
 import UserProfile from "./pages/UserProfile";
+import DeploymentDefinitions from "./pages/deployments/DeploymentDefinitions";
+import TargetRules from "./pages/deployments/TargetRules";
+import DeploymentExecutions from "./pages/deployments/DeploymentExecutions";
+import DeploymentHistory from "./pages/deployments/DeploymentHistory";
+import MaintenanceModePage from "./pages/deployments/MaintenanceMode";
+import { DeploymentDetail, DeploymentVersionEditor, DeploymentVersionPreview } from "./pages/deployments/DeploymentVersionPages";
 
 function ExtensionPage() {
   const user = useOutletUser();
@@ -53,6 +64,21 @@ function ExtensionPage() {
 
 export default function App() {
   const auth = useAuth();
+
+  // The asset cookie is shared by every tab, so its identity follows the signed-in account:
+  // a change drops renewal work and the previous account's cached extension discovery.
+  const profile = auth.user as { iss?: string; oid?: string; sub?: string } | null;
+  const assetIdentity = auth.isAuthenticated && profile ? `${profile.iss ?? ""}|${profile.oid ?? profile.sub ?? ""}` : null;
+  // Set during render, not in an effect: child effects (and lazy panel loads) run before this component's.
+  setAssetIdentity(assetIdentity);
+  const previousAssetIdentity = useRef(assetIdentity);
+  useEffect(() => {
+    if (previousAssetIdentity.current !== assetIdentity) {
+      previousAssetIdentity.current = assetIdentity;
+      queryClient.removeQueries({ queryKey: ["get", "/extensions/ui"] });
+    }
+    installAssetSessionListeners();
+  }, [assetIdentity]);
 
   // Auto sign-in for Keycloak (similar to useAutoSignin)
   useEffect(() => {
@@ -104,29 +130,20 @@ export default function App() {
               <Route path="platform-types" element={<AssetConfigurationLayout />}>
                 <Route index element={<Navigate to="asset-types" replace />} />
                 <Route path="asset-types" element={<PlatformTypesSettings />} />
-                <Route path="templates" element={<Navigate to="/settings/sealman-ems" replace />} />
+                <Route path="templates" element={<Navigate to="/settings/devices/sealman-ems" replace />} />
               </Route>
             </Route>
             <Route path="deployments" element={<DeploymentsLayout />}>
               <Route index element={<Navigate to="management" replace />} />
-              <Route
-                path="management"
-                element={
-                  <ComingNextPage
-                    title="Deployment Management"
-                    description="Managing deployments across your whole fleet is the next feature on our roadmap and will arrive in an upcoming release."
-                  />
-                }
-              />
-              <Route
-                path="operations"
-                element={
-                  <ComingNextPage
-                    title="Deployment Operations"
-                    description="Running and tracking deployment operations across your fleet is coming soon and will arrive in an upcoming release."
-                  />
-                }
-              />
+              <Route path="management" element={<DeploymentDefinitions />} />
+              <Route path="management/:deploymentId" element={<DeploymentDetail />} />
+              <Route path="management/:deploymentId/versions/new" element={<DeploymentVersionEditor />} />
+              <Route path="management/:deploymentId/versions/:version" element={<DeploymentVersionPreview />} />
+              <Route path="target-rules" element={<TargetRules />} />
+              <Route path="executions" element={<DeploymentExecutions />} />
+              <Route path="history" element={<DeploymentHistory />} />
+              <Route path="maintenance-mode" element={<MaintenanceModePage />} />
+              <Route path="operations" element={<Navigate to="/deployments/executions" replace />} />
             </Route>
             <Route path="fleet-configuration/*" element={<Navigate to="/deployments" replace />} />
             <Route
@@ -150,31 +167,16 @@ export default function App() {
 
             <Route path="settings/smartems" element={<SmartEmsAuthCallback />} />
             <Route path="settings" element={<SettingsLayout />}>
-              <Route index element={<Navigate to="seal-agent" replace />} />
+              <Route index element={<Navigate to="devices" replace />} />
               <Route path="platform-types" element={<Navigate to="/platform-types/asset-types" replace />} />
               <Route path="seal-agent" element={<SealAgentSettings />} />
               <Route path="appearance" element={<AppearanceSettings />} />
               <Route path="platform-functions" element={<PlatformFunctionsSettings />} />
+              <Route path="devices" element={<DevicesSettings />}>
+              <Route index element={<Navigate to="azure-iot-edge" replace />} />
               <Route
                 path="azure-iot-edge"
-                element={
-                  <PresetTemplateVariablesSettings
-                    title="Azure IoT Edge"
-                    description="Template variables used to provision the Azure IoT Edge runtime on devices. Empty fields fall back to the template default."
-                    sections={[
-                      {
-                        title: "Container Registry",
-                        description: "Registry from which the IoT Edge daemon pulls its containers.",
-                        variables: IOTEDGE_REGISTRY_VARIABLES,
-                      },
-                      {
-                        title: "Edge Agent",
-                        description: "Image of the IoT Edge agent started by the IoT Edge daemon.",
-                        variables: IOTEDGE_AGENT_VARIABLES,
-                      },
-                    ]}
-                  />
-                }
+                element={<AzureIotEdgeSettings />}
               />
               <Route
                 path="sealman-ems"
@@ -182,8 +184,23 @@ export default function App() {
                   <PresetTemplateVariablesSettings
                     title="SEMS"
                     description="Template variables for the connection of devices to the SEALMAN Edge Management System. Empty fields fall back to the template default."
-                    sections={[{ title: "Connection", variables: SEALMAN_EMS_VARIABLES }]}
+                    sections={[
+                      {
+                        title: "Connection",
+                        danger:
+                          "Wrong values here can take the entire fleet offline at once, with no way to recover the devices remotely. Only change these settings if you are sure.",
+                        variables: SEALMAN_EMS_VARIABLES,
+                      },
+                      {
+                        title: "VPN Container Client",
+                        description:
+                          "When enabled, new devices are created in SEMS as \"Edge gateway with VPN Container Client\" and run the vpncontainerclient stack. Existing devices keep their device type. The other variables are applied to all existing devices and to every new device.",
+                        variables: VPN_CONTAINER_CLIENT_VARIABLES,
+                      },
+                    ]}
                   >
+                    <ContainerRegistriesSection />
+                    <StaticComposeDeploymentsSection />
                     <div className="space-y-6">
                       <PageTitle
                         title="Variables"
@@ -194,7 +211,11 @@ export default function App() {
                   </PresetTemplateVariablesSettings>
                 }
               />
-              <Route path="templates" element={<Navigate to="/settings/sealman-ems" replace />} />
+              <Route path="sems-compliance" element={<SemsComplianceSettings />} />
+              </Route>
+              <Route path="azure-iot-edge" element={<Navigate to="/settings/devices/azure-iot-edge" replace />} />
+              <Route path="sealman-ems" element={<Navigate to="/settings/devices/sealman-ems" replace />} />
+              <Route path="templates" element={<Navigate to="/settings/devices/sealman-ems" replace />} />
               <Route path="module-templates" element={<Navigate to="/module-templates" replace />} />
               <Route path="extensions" element={<ExtensionAccess />}>
                 <Route index element={<ExtensionsSettings />} />

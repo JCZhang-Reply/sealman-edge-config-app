@@ -2,9 +2,11 @@ import type { components } from "@/generated/edge-administration/types";
 
 export type ExtensionDetail = components["schemas"]["ExtensionDetail"];
 export type ExtensionRegistration = components["schemas"]["ExtensionRegistration"];
+export type ExtensionUi = components["schemas"]["ExtensionUi"];
 export type HttpUpstreamSpec = components["schemas"]["HttpUpstreamSpec"];
 export type IotedgeUpstreamSpec = components["schemas"]["IotedgeUpstreamSpec"];
-export type UpstreamSpec = HttpUpstreamSpec | IotedgeUpstreamSpec;
+export type UiUpstreamSpec = components["schemas"]["UiUpstreamSpec"];
+export type UpstreamSpec = HttpUpstreamSpec | IotedgeUpstreamSpec | UiUpstreamSpec;
 export type RouteSpec = components["schemas"]["RouteSpec"];
 export type RouteDetail = components["schemas"]["RouteDetail"];
 export type ActionSpec = components["schemas"]["ActionSpec"];

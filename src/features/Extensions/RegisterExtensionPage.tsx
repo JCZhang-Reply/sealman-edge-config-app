@@ -1,7 +1,7 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
-import { ArrowLeft, UploadCloud } from "lucide-react";
+import { UploadCloud } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -13,6 +13,10 @@ import type { ExtensionRegistration } from "./types";
 import { PERMISSION_KEYS } from "@/features/authorization/permissions/permission-keys";
 import { usePermissions } from "@/features/authorization/permissions/use-permissions";
 import { OneTimeKeyDialog } from "./OneTimeKeyDialog";
+import { FormErrorSummary } from "./FormErrorSummary";
+import { StickyBackButton } from "./StickyBackButton";
+import { draftSignature, UnsavedChangesDialog, useUnsavedChangesWarning } from "./UnsavedChangesGuard";
+import type { UiFieldError } from "./uiDraft";
 
 interface JsonImportStepProps {
   /** null means "no manifest to apply" (skip, or continue with an empty textarea). */
@@ -100,6 +104,12 @@ export default function RegisterExtensionPage() {
   const [step, setStep] = useState<"import" | "form">("import");
   const [draft, setDraft] = useState<ExtensionFormDraft>(emptyDraft());
   const [errors, setErrors] = useState<string[]>([]);
+  const [fieldErrors, setFieldErrors] = useState<UiFieldError[]>([]);
+  const [submitAttempt, setSubmitAttempt] = useState(0);
+  const [leaveOpen, setLeaveOpen] = useState(false);
+  const pristine = useMemo(() => draftSignature(emptyDraft()), []);
+  const dirty = step === "form" && internalKey === null && draftSignature(draft) !== pristine && !registerExtension.isSuccess;
+  useUnsavedChangesWarning(dirty);
 
   function handleImportContinue(json: unknown | null) {
     if (json !== null) {
@@ -124,9 +134,12 @@ export default function RegisterExtensionPage() {
     }
     if (!result.registration) {
       setErrors(result.errors);
+      setFieldErrors(result.fieldErrors ?? []);
+      setSubmitAttempt((n) => n + 1);
       return;
     }
     setErrors([]);
+    setFieldErrors([]);
     try {
       const registered = await registerExtension.mutateAsync({ body: result.registration });
       toast.success(`Extension "${result.registration.name}" registered`);
@@ -135,6 +148,8 @@ export default function RegisterExtensionPage() {
     } catch (e) {
       const messages = extensionErrorMessages(e, "Failed to register extension");
       setErrors(messages);
+      setFieldErrors([]);
+      setSubmitAttempt((n) => n + 1);
       toast.error(messages[0]);
     } finally {
       registerExtension.reset();
@@ -147,10 +162,8 @@ export default function RegisterExtensionPage() {
 
   return (
     <div className="space-y-6">
-      <Button variant="outline" size="sm" className="h-7 px-2 bg-card" onClick={() => navigate("..")}>
-        <ArrowLeft className="h-4 w-4 mr-1" />
-        Extensions
-      </Button>
+      <StickyBackButton label="Extensions" onClick={() => (dirty ? setLeaveOpen(true) : navigate(".."))} />
+      <UnsavedChangesDialog open={leaveOpen} onOpenChange={setLeaveOpen} onLeave={() => navigate("..")} />
 
       <div>
         <h1 className="text-xl font-semibold">Register extension</h1>
@@ -166,16 +179,13 @@ export default function RegisterExtensionPage() {
       ) : (
         <Card>
           <CardContent className="pt-6">
-            <ExtensionFormFields draft={draft} onChange={setDraft} />
+            <ExtensionFormFields draft={draft} onChange={setDraft} submitAttempt={submitAttempt} />
           </CardContent>
 
-          {errors.length > 0 && (
-            <div className="mx-6 mb-6 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive space-y-1">
-              {errors.map((e, i) => <p key={i}>{e}</p>)}
-            </div>
-          )}
+          <FormErrorSummary messages={errors} fieldErrors={fieldErrors} attempt={submitAttempt} />
 
           <CardFooter className="justify-end gap-2 border-t pt-6">
+            {dirty && <span className="mr-auto text-sm text-muted-foreground" role="status">Unsaved changes</span>}
             <Button type="button" variant="outline" onClick={() => setStep("import")}>Back to import</Button>
             <Button type="button" onClick={handleSubmit} disabled={!canRegister || registerExtension.isPending}>
               {registerExtension.isPending ? "Registering…" : "Register"}

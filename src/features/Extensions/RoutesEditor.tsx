@@ -1,5 +1,5 @@
+import { useState } from "react";
 import { Plus, X } from "lucide-react";
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -7,6 +7,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { emptyQueryParam, emptyRoute, HTTP_METHODS, type ActionDraft, type QueryParamDraft, type RouteDraft, type UpstreamDraft } from "./extensionFormTypes";
+import { ActionCombobox } from "./ActionCombobox";
+import { CollapsibleCard } from "./CollapsibleCard";
 import { HttpMethodBadge } from "./HttpMethodBadge";
 import { FieldHint } from "./FieldHint";
 import { coerceScopeParam, HighlightedPath, PathHighlightInput, scopeParamChoices } from "./pathParams";
@@ -53,12 +55,15 @@ interface RoutesEditorProps {
   routes: RouteDraft[];
   upstreams: UpstreamDraft[];
   actions: ActionDraft[];
+  /** Actions of the platform catalog, for the required-action picker. */
+  catalogActions: string[];
   onChange: (routes: RouteDraft[]) => void;
 }
 
-const NO_ACTION = "__none__";
-
-export function RoutesEditor({ routes, upstreams, actions, onChange }: RoutesEditorProps) {
+export function RoutesEditor({ routes, upstreams: allUpstreams, actions, catalogActions, onChange }: RoutesEditorProps) {
+  // A ui upstream only serves the bundle; routes cannot target it.
+  const upstreams = allUpstreams.filter((u) => u.type !== "ui");
+  const [openRoutes, setOpenRoutes] = useState<Record<string, boolean>>({});
   function update(id: string, patch: Partial<RouteDraft>) {
     onChange(routes.map((r) => (r.id === id ? coerceScopeParam({ ...r, ...patch }) : r)));
   }
@@ -66,7 +71,9 @@ export function RoutesEditor({ routes, upstreams, actions, onChange }: RoutesEdi
     onChange(routes.filter((r) => r.id !== id));
   }
   function add() {
-    onChange([...routes, emptyRoute(upstreams[0]?.key ?? "")]);
+    const route = emptyRoute(upstreams[0]?.key ?? "");
+    onChange([...routes, route]);
+    setOpenRoutes((prev) => ({ ...prev, [route.id]: true }));
   }
 
   if (upstreams.length === 0) {
@@ -75,30 +82,22 @@ export function RoutesEditor({ routes, upstreams, actions, onChange }: RoutesEdi
 
   return (
     <div className="space-y-3">
-      <Accordion type="multiple" className="space-y-2">
-        {routes.map((r, idx) => {
-          const upstream = upstreams.find((u) => u.key === r.upstream);
-          return (
-            <AccordionItem key={r.id} value={r.id} className="rounded-md border px-3">
-              <div className="flex items-center gap-2">
-                <AccordionTrigger className="flex-1 py-3">
-                  <HttpMethodBadge method={r.method} className="mr-2" />
-                  {r.path.trim() ? <HighlightedPath path={r.path} /> : <span>{`route #${idx + 1}`}</span>}
-                </AccordionTrigger>
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    remove(r.id);
-                  }}
-                >
-                  <X className="h-4 w-4" />
-                </Button>
-              </div>
-              <AccordionContent className="space-y-3 px-0.5">
+      {routes.map((r, idx) => {
+        const upstream = upstreams.find((u) => u.key === r.upstream);
+        return (
+          <CollapsibleCard
+            key={r.id}
+            open={openRoutes[r.id] ?? false}
+            onOpenChange={(open) => setOpenRoutes((prev) => ({ ...prev, [r.id]: open }))}
+            removeLabel={`Remove route ${r.path.trim() || idx + 1}`}
+            onRemove={() => remove(r.id)}
+            title={
+              <>
+                <HttpMethodBadge method={r.method} className="mr-2" />
+                {r.path.trim() ? <HighlightedPath path={r.path} /> : <span>{`route #${idx + 1}`}</span>}
+              </>
+            }
+          >
                 <div className="grid grid-cols-3 gap-3">
                   <div className="space-y-1.5">
                     <Label>Upstream</Label>
@@ -183,24 +182,15 @@ export function RoutesEditor({ routes, upstreams, actions, onChange }: RoutesEdi
                 )}
 
                 <div className="space-y-1.5">
-                  <Label>Required action <span className="text-muted-foreground font-normal">(optional RBAC action gating this public route)</span></Label>
-                  <Select
-                    value={r.required_action || NO_ACTION}
-                    onValueChange={(v) => update(r.id, { required_action: v === NO_ACTION ? "" : v })}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="None - any authenticated user" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={NO_ACTION}>None - any authenticated user</SelectItem>
-                      {Array.from(new Set([
-                        ...actions.map((a) => a.name.trim()).filter(Boolean),
-                        ...(r.required_action.trim() ? [r.required_action.trim()] : []),
-                      ])).map((name) => (
-                        <SelectItem key={name} value={name}>{name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <Label htmlFor={`route-${r.id}-required-action`}>Required action</Label>
+                  <ActionCombobox
+                    id={`route-${r.id}-required-action`}
+                    value={r.required_action}
+                    onChange={(required_action) => update(r.id, { required_action })}
+                    catalogActions={catalogActions}
+                    declaredActions={actions.map((a) => a.name)}
+                    emptyLabel="None"
+                  />
                 </div>
 
                 <div>
@@ -341,11 +331,9 @@ export function RoutesEditor({ routes, upstreams, actions, onChange }: RoutesEdi
                     </p>
                   )}
                 </div>
-              </AccordionContent>
-            </AccordionItem>
-          );
-        })}
-      </Accordion>
+          </CollapsibleCard>
+        );
+      })}
       <Button type="button" variant="outline" size="sm" onClick={add}>
         <Plus className="h-3.5 w-3.5 mr-1" /> Add route
       </Button>

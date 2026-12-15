@@ -29,4 +29,15 @@ describe("configuration navigation permissions", () => {
     expect(screen.getByRole("link", { name: "Asset Configuration" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Platform Configuration" })).not.toBeInTheDocument();
   });
+
+  it.each([
+    [[], false],
+    [["platform.config.read"], false],
+    [["platform.config.write"], false],
+    [["platform.config.read", "platform.config.write"], true],
+  ])("shows Deployments only with config read and write: %j", (grants, visible) => {
+    grants.forEach((grant) => permissions.grants.add(grant));
+    render(<MemoryRouter><SideNavigation /></MemoryRouter>);
+    expect(screen.queryByRole("link", { name: "Deployments" }) !== null).toBe(visible);
+  });
 });

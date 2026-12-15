@@ -11,6 +11,13 @@ vi.mock("@module-federation/runtime", () => ({
   createInstance: (...args: unknown[]) => createInstanceMock(...args),
 }));
 
+const ensureAssetSessionMock = vi.fn();
+
+vi.mock("../assetSession", () => ({
+  AssetSessionError: class AssetSessionError extends Error {},
+  ensureAssetSession: (...args: unknown[]) => ensureAssetSessionMock(...args),
+}));
+
 const c: Contribution = {
   extension: "acme",
   remoteName: "acme",
@@ -33,6 +40,7 @@ describe("federation", () => {
     createInstanceMock.mockReset();
     registerRemotesMock.mockReset();
     loadRemoteMock.mockReset();
+    ensureAssetSessionMock.mockReset().mockResolvedValue(undefined);
     createInstanceMock.mockReturnValue({
       registerRemotes: registerRemotesMock,
       loadRemote: loadRemoteMock,
@@ -105,12 +113,12 @@ describe("federation", () => {
   });
 
   it("can retry after a failed load without registering twice", async () => {
-    loadRemoteMock.mockRejectedValueOnce(new Error("boom"));
+    loadRemoteMock.mockRejectedValueOnce(new Error("boom")).mockRejectedValueOnce(new Error("boom"));
     const { loadExtensionPanel } = await loadFederation();
     await expect(loadExtensionPanel(c)).rejects.toThrow("boom");
     await expect(loadExtensionPanel(c)).resolves.toBe(Panel);
     expect(registerRemotesMock).toHaveBeenCalledTimes(1);
-    expect(loadRemoteMock).toHaveBeenCalledTimes(2);
+    expect(loadRemoteMock).toHaveBeenCalledTimes(3);
   });
 
   it("test_load_times_out", async () => {
@@ -128,5 +136,47 @@ describe("federation", () => {
     const { loadExtensionPanel } = await loadFederation();
     await loadExtensionPanel(c, 10_000);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("waits for the asset session before touching the remote", async () => {
+    let release: () => void = () => {};
+    ensureAssetSessionMock.mockReturnValueOnce(new Promise<void>((resolve) => (release = resolve)));
+    const { loadExtensionPanel } = await loadFederation();
+    const pending = loadExtensionPanel(c);
+    await Promise.resolve();
+    expect(registerRemotesMock).not.toHaveBeenCalled();
+    expect(loadRemoteMock).not.toHaveBeenCalled();
+    release();
+    await expect(pending).resolves.toBe(Panel);
+  });
+
+  it("does not load the remote when the session cannot be established", async () => {
+    ensureAssetSessionMock.mockRejectedValueOnce(new Error("no session"));
+    const { loadExtensionPanel } = await loadFederation();
+    await expect(loadExtensionPanel(c)).rejects.toThrow("no session");
+    expect(loadRemoteMock).not.toHaveBeenCalled();
+  });
+
+  it("renews the session and retries a failed import exactly once", async () => {
+    loadRemoteMock.mockRejectedValue(new Error("401"));
+    const { loadExtensionPanel } = await loadFederation();
+    await expect(loadExtensionPanel(c)).rejects.toThrow("401");
+    expect(loadRemoteMock).toHaveBeenCalledTimes(2);
+    expect(ensureAssetSessionMock).toHaveBeenLastCalledWith({ force: true });
+  });
+
+  it("recovers when the retry after renewal succeeds", async () => {
+    loadRemoteMock.mockRejectedValueOnce(new Error("401"));
+    const { loadExtensionPanel } = await loadFederation();
+    await expect(loadExtensionPanel(c)).resolves.toBe(Panel);
+    expect(ensureAssetSessionMock).toHaveBeenLastCalledWith({ force: true });
+  });
+
+  it("does not retry a session failure", async () => {
+    const { AssetSessionError } = await import("../assetSession");
+    ensureAssetSessionMock.mockRejectedValueOnce(new AssetSessionError("network", "down"));
+    const { loadExtensionPanel } = await loadFederation();
+    await expect(loadExtensionPanel(c)).rejects.toBeInstanceOf(AssetSessionError);
+    expect(loadRemoteMock).not.toHaveBeenCalled();
   });
 });

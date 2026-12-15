@@ -50,6 +50,13 @@ export default function SideNavigation() {
     permissionKey: PERMISSION_KEYS.MODULE_CONFIG_TEMPLATE_READ,
   });
 
+  const {
+    hasPermission: hasPlatformConfigWritePermission,
+    isLoading: isPlatformConfigWriteLoading,
+  } = usePermissions({
+    permissionKey: PERMISSION_KEYS.PLATFORM_CONFIG_WRITE,
+  });
+
   const user = useOutletUser();
   const extensionPages = useNavContributions("global", "page", { user });
 
@@ -67,7 +74,12 @@ export default function SideNavigation() {
       items.push({ name: "Module Templates", href: "/module-templates", icon: DocumentDuplicateIcon });
     }
 
-    items.push({ name: "Deployments", href: "/deployments", icon: RocketLaunchIcon });
+    if (
+      !isPlatformConfigPermissionsLoading && hasPlatformConfigReadPermission &&
+      !isPlatformConfigWriteLoading && hasPlatformConfigWritePermission
+    ) {
+      items.push({ name: "Deployments", href: "/deployments", icon: RocketLaunchIcon });
+    }
 
     if (!isAuthPermissionsLoading && hasAuthorizationReadPermission) {
       items.push({ name: "Authorization", href: "/authorization/teams", icon: ShieldCheckIcon });
@@ -78,7 +90,7 @@ export default function SideNavigation() {
     if (!isPlatformConfigPermissionsLoading && hasPlatformConfigReadPermission) {
       items.push({
         name: "Platform Configuration",
-        href: "/settings/seal-agent",
+        href: "/settings/devices",
         icon: Cog6ToothIcon,
         separatorBefore: true,
       });
@@ -93,9 +105,11 @@ export default function SideNavigation() {
     hasAuthorizationReadPermission,
     hasAssetConfigReadPermission,
     hasPlatformConfigReadPermission,
+    hasPlatformConfigWritePermission,
     isAuthPermissionsLoading,
     isAssetConfigPermissionsLoading,
     isPlatformConfigPermissionsLoading,
+    isPlatformConfigWriteLoading,
     hasTemplateReadPermission,
     isTemplatePermissionLoading,
     extensionPages,

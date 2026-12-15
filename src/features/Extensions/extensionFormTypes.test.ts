@@ -31,16 +31,28 @@ function validRegistration() {
 
 describe("extension manifest form contract", () => {
   it("keeps the ui section through the edit form round trip", () => {
+    const base = validRegistration();
     const reg = {
-      ...validRegistration(),
+      ...base,
+      upstreams: {
+        ...base.upstreams,
+        "catalog-ui": {
+          type: "ui" as const,
+          base_url: "http://catalog-service:8080",
+          entry: "/ext-ui/catalog/remoteEntry.js",
+          remote_name: "a",
+          required_action: null,
+          health_path: "/ext-ui/catalog/remoteEntry.js",
+        },
+      },
       ui: {
         contractVersion: 1 as const,
-        entry: "/ext-ui/a/remoteEntry.js",
-        remoteName: "a",
         contributions: [{ target: "global", placement: "section", module: "./P", label: "A" }],
       },
     };
-    expect(draftToRegistration(draftFromRegistration(reg)).registration?.ui).toEqual(reg.ui);
+    const back = draftToRegistration(draftFromRegistration(reg)).registration;
+    expect(back?.ui).toEqual(reg.ui);
+    expect(back?.upstreams["catalog-ui"]).toMatchObject({ type: "ui", entry: "/ext-ui/catalog/remoteEntry.js", remote_name: "a" });
     expect(toAuthorManifest(reg).ui).toEqual(reg.ui);
   });
 

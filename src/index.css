@@ -69,7 +69,17 @@
   --animate-accordion-up: accordion-up 0.2s ease-out;
   --animate-sweep: sweep 5s ease-in-out infinite;
   --animate-breathe: breathe 3s ease-in-out infinite;
+  --animate-indeterminate: indeterminate 1.4s ease-in-out infinite;
   --animate-search-highlight: search-highlight 1.2s ease-in-out 3;
+
+  @keyframes indeterminate {
+    0% {
+      transform: translateX(-100%);
+    }
+    100% {
+      transform: translateX(300%);
+    }
+  }
 
   @keyframes sweep {
     0% {

@@ -15,7 +15,7 @@ export default function NatConfigHeader({children}: props) {
 
   const Message = ({ msg, loading }: { msg: string, loading?: boolean }) => (
     <div className="space-y-4 rounded-lg border bg-background p-4">
-      <h2 className="text-lg font-semibold leading-none tracking-tight">1:1 NAT</h2>
+      <h2 className="text-lg font-semibold leading-none tracking-tight">NAT</h2>
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
         {loading && <WaterLoader className="h-4 w-4" />}
         {msg}

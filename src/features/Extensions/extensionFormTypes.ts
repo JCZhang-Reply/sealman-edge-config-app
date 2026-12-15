@@ -1,5 +1,18 @@
 import { coerceScopeParam, pathParamNames } from "./pathParams";
 import type { ActionSpec, ExtensionRegistration, QueryParamSpec, RouteSpec, UpstreamSpec } from "./types";
+import {
+  draftToUi,
+  entryError,
+  extensionNameError,
+  panelsToDrafts,
+  remoteNameError,
+  suggestedEntry,
+  suggestedRemoteName,
+  uiFieldId,
+  validatePanels,
+  type UiContributionDraft,
+  type UiFieldError,
+} from "./uiDraft";
 
 export const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] as const;
 export type HttpMethod = (typeof HTTP_METHODS)[number];
@@ -11,13 +24,18 @@ function newId(): string {
 export interface UpstreamDraft {
   id: string;
   key: string;
-  type: "http" | "iotedge";
+  type: "http" | "iotedge" | "ui";
   base_url: string;
   health_path: string;
   version_field: string;
   expected_version: string;
   module_name: string;
   health_device_query: string;
+  /** ui upstreams: bundle entry and federation name; empty means "use the suggestion for this extension". */
+  entry: string;
+  remote_name: string;
+  /** ui upstreams: permission to download the bundle; empty means any signed-in user. */
+  required_action: string;
 }
 
 export interface QueryParamDraft {
@@ -64,8 +82,8 @@ export interface ExtensionFormDraft {
   upstreams: UpstreamDraft[];
   actions: ActionDraft[];
   routes: RouteDraft[];
-  /** Carried through unchanged: the form has no UI editor, but PUT replaces the whole manifest. */
-  ui?: ExtensionRegistration["ui"];
+  /** Panels the extension places in the app; they need an upstream of type ui. */
+  panels: UiContributionDraft[];
 }
 
 export function emptyUpstream(): UpstreamDraft {
@@ -79,6 +97,9 @@ export function emptyUpstream(): UpstreamDraft {
     expected_version: "",
     module_name: "",
     health_device_query: "",
+    entry: "",
+    remote_name: "",
+    required_action: "",
   };
 }
 
@@ -117,7 +138,7 @@ export function emptyRoute(defaultUpstreamKey = ""): RouteDraft {
 }
 
 export function emptyDraft(): ExtensionFormDraft {
-  return { name: "", description: "", upstreams: [], actions: [], routes: [] };
+  return { name: "", description: "", upstreams: [], actions: [], routes: [], panels: [] };
 }
 
 function upstreamToDraft(key: string, spec: UpstreamSpec): UpstreamDraft {
@@ -132,6 +153,21 @@ function upstreamToDraft(key: string, spec: UpstreamSpec): UpstreamDraft {
       expected_version: spec.expected_version ?? "",
       module_name: "",
       health_device_query: "",
+      entry: "",
+      remote_name: "",
+      required_action: "",
+    };
+  }
+  if (spec.type === "ui") {
+    return {
+      ...emptyUpstream(),
+      key,
+      type: "ui",
+      base_url: spec.base_url,
+      health_path: spec.health_path && spec.health_path !== spec.entry ? spec.health_path : "",
+      entry: spec.entry,
+      remote_name: spec.remote_name,
+      required_action: spec.required_action ?? "",
     };
   }
   return {
@@ -144,6 +180,9 @@ function upstreamToDraft(key: string, spec: UpstreamSpec): UpstreamDraft {
     expected_version: "",
     module_name: spec.module_name,
     health_device_query: spec.health_device_query ?? "",
+    entry: "",
+    remote_name: "",
+    required_action: "",
   };
 }
 
@@ -182,19 +221,22 @@ function routeToDraft(route: RouteSpec): RouteDraft {
 /** Prefills a draft from either a full ExtensionRegistration/ExtensionDetail (editing, or a
  * pasted/imported JSON manifest) - extra fields like `enabled` are simply ignored. */
 export function draftFromRegistration(reg: ExtensionRegistration): ExtensionFormDraft {
+  const upstreams = Object.entries(reg.upstreams ?? {}).map(([key, spec]) => upstreamToDraft(key, spec));
   return {
     name: reg.name,
     description: reg.description ?? "",
-    upstreams: Object.entries(reg.upstreams ?? {}).map(([key, spec]) => upstreamToDraft(key, spec)),
+    upstreams,
     actions: (reg.actions ?? []).map((a) => ({ id: newId(), name: a.name, description: a.description ?? "" })),
     routes: (reg.routes ?? []).map(routeToDraft),
-    ...(reg.ui ? { ui: reg.ui } : {}),
+    panels: panelsToDrafts(reg.ui),
   };
 }
 
 export interface DraftConversionResult {
   registration?: ExtensionRegistration;
   errors: string[];
+  /** The errors of the UI section that belong to one control, in display order. */
+  fieldErrors?: UiFieldError[];
 }
 
 function httpBaseUrlError(value: string): string | undefined {
@@ -217,6 +259,32 @@ function routePathError(value: string): string | undefined {
   return undefined;
 }
 
+/** Problems of one ui upstream, each tied to the control that needs fixing. `another` is true when the
+ * manifest already has an earlier ui upstream (only one is allowed). */
+export function uiUpstreamErrors(u: UpstreamDraft, extensionName: string, another: boolean): UiFieldError[] {
+  const name = extensionName.trim();
+  const key = u.key.trim() || "ui";
+  const found: UiFieldError[] = [];
+  const add = (field: string, message: string) => found.push({ id: uiFieldId.upstream(u.id, field), message });
+  if (another) add("key", `Upstream "${key}": an extension can have only one upstream of type ui.`);
+  const nameProblem = extensionNameError(name);
+  if (nameProblem) add("key", nameProblem);
+  const baseUrl = u.base_url.trim();
+  if (!baseUrl) add("base_url", `Upstream "${key}": base URL is required.`);
+  else {
+    const urlError = httpBaseUrlError(baseUrl);
+    if (urlError) add("base_url", `Upstream "${key}": base URL ${urlError}.`);
+    else if (new URL(baseUrl).pathname.replace(/\/+$/, "") !== "") {
+      add("base_url", `Upstream "${key}": base URL must not contain a path; files are requested under /ext-ui/${name}/.`);
+    }
+  }
+  const entryProblem = entryError(u.entry.trim() || suggestedEntry(name), name);
+  if (entryProblem) add("entry", `Upstream "${key}": ${entryProblem}`);
+  const remoteProblem = remoteNameError(u.remote_name.trim() || suggestedRemoteName(name));
+  if (remoteProblem) add("remote_name", `Upstream "${key}": ${remoteProblem}`);
+  return found;
+}
+
 /** Validates + converts a form draft into the wire ExtensionRegistration shape. Never
  * throws - collects every problem found so the caller can show them all at once. */
 export function draftToRegistration(draft: ExtensionFormDraft): DraftConversionResult {
@@ -227,6 +295,8 @@ export function draftToRegistration(draft: ExtensionFormDraft): DraftConversionR
 
   const upstreamKeys = new Set<string>();
   const upstreams: Record<string, UpstreamSpec> = {};
+  const fieldErrors: UiFieldError[] = [];
+  const uiUpstreamKeys: string[] = [];
   for (const u of draft.upstreams) {
     const key = u.key.trim();
     if (!key) {
@@ -250,6 +320,19 @@ export function draftToRegistration(draft: ExtensionFormDraft): DraftConversionR
         health_path: u.health_path.trim() || "/health",
         version_field: u.version_field.trim() || "version",
         expected_version: u.expected_version.trim() || null,
+      };
+    } else if (u.type === "ui") {
+      const found = uiUpstreamErrors(u, name, uiUpstreamKeys.length > 0);
+      uiUpstreamKeys.push(key);
+      errors.push(...found.map((e) => e.message));
+      fieldErrors.push(...found);
+      upstreams[key] = {
+        type: "ui",
+        base_url: u.base_url.trim(),
+        entry: u.entry.trim() || suggestedEntry(name),
+        remote_name: u.remote_name.trim() || suggestedRemoteName(name),
+        required_action: u.required_action.trim() || null,
+        health_path: u.health_path.trim() || null,
       };
     } else {
       if (!u.module_name.trim()) errors.push(`Upstream "${key}": module name is required.`);
@@ -276,6 +359,8 @@ export function draftToRegistration(draft: ExtensionFormDraft): DraftConversionR
     const label = r.path.trim() ? `route "${r.method} ${r.path.trim()}"` : `route #${idx + 1}`;
     if (!r.upstream) {
       errors.push(`${label}: an upstream must be selected.`);
+    } else if (upstreams[r.upstream]?.type === "ui") {
+      errors.push(`${label}: the ui upstream "${r.upstream}" only serves the UI bundle; choose another upstream.`);
     }
     if (!r.path.trim()) {
       errors.push(`${label}: path is required.`);
@@ -364,7 +449,13 @@ export function draftToRegistration(draft: ExtensionFormDraft): DraftConversionR
     });
   });
 
-  if (errors.length > 0) return { errors };
+  const panelErrors = validatePanels(draft.panels, { extensionName: name, hasUiUpstream: uiUpstreamKeys.length > 0 });
+  errors.push(...panelErrors.map((e) => e.message));
+  fieldErrors.push(...panelErrors);
+  if (fieldErrors.length > 0) return { errors, fieldErrors };
+  const ui = uiUpstreamKeys.length > 0 ? draftToUi(draft.panels) : undefined;
+
+  if (errors.length > 0) return { errors, ...(fieldErrors.length ? { fieldErrors } : {}) };
 
   return {
     errors: [],
@@ -375,7 +466,7 @@ export function draftToRegistration(draft: ExtensionFormDraft): DraftConversionR
       upstreams,
       actions,
       routes,
-      ...(draft.ui ? { ui: draft.ui } : {}),
+      ...(ui ? { ui } : {}),
     },
   };
 }
