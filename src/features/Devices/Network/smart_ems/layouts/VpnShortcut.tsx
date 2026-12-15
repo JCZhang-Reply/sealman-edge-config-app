@@ -56,13 +56,14 @@ interface props {
   endpointPhysicalIp: string;
   vpnContainerName: string;
   status: string;
+  networkScanEnabled?: boolean;
   endpointName?: string;
   showStatusText?: boolean;
   showConnectionDetails?: boolean;
   tableCells?: boolean;
 }
 
-export function SmartEmsVpnShortcut({ endpointPhysicalIp, endpointName, vpnContainerName, status, showStatusText = false, showConnectionDetails = false, tableCells = false }: props) {
+export function SmartEmsVpnShortcut({ endpointPhysicalIp, endpointName, vpnContainerName, status, networkScanEnabled = true, showStatusText = false, showConnectionDetails = false, tableCells = false }: props) {
   const pendingKey = pendingRefreshKey(vpnContainerName, endpointPhysicalIp);
   const [pending, setPending] = useState(() => ({ key: pendingKey, startAt: readPendingRefresh(pendingKey) }));
   const pendingStartAt = pending.key === pendingKey ? pending.startAt : readPendingRefresh(pendingKey);
@@ -193,7 +194,7 @@ export function SmartEmsVpnShortcut({ endpointPhysicalIp, endpointName, vpnConta
     return showStatusText ? <AvailabilityMessage>Waiting for VPN container</AvailabilityMessage> : <Wait />;
   }
 
-  if (status !== "online") {
+  if (networkScanEnabled && status !== "online") {
     const message = status === "offline" ? "Offline" : "Endpoint status unknown";
     if (tableCells) return <VpnTableCells status="Not connected" action={<DisabledConnectButton reason={`Endpoint is ${message.toLowerCase()}.`} />} />;
     if (showConnectionDetails) return <DisconnectedEndpoint state="Not connected" action={<DisabledConnectButton reason={`Endpoint is ${message.toLowerCase()}.`} />} />;
@@ -333,7 +334,7 @@ function DisabledConnectButton({ reason, waiting = false }: { reason: string; wa
   const isLocked = useVPNConnectionLock((state) => state.isConnectingOrDisconnecting);
   const isWaiting = waiting || isLocked;
   return (
-    <Button type="button" variant="outline" size="sm" disabled title={reason}>
+    <Button type="button" variant="outline" size="sm" className="w-40 justify-center" disabled title={reason}>
       {isWaiting ? <WaterLoader /> : <Link2 />} {isWaiting ? "Please wait" : "Connect"}
     </Button>
   );

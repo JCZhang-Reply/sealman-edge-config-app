@@ -9,12 +9,14 @@ const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   endpointTypes: [] as { type_id: string; mapping: Record<string, string> }[],
   smartEmsAuthenticated: true,
+  networkScanEnabled: true as boolean | undefined,
   vpnConnected: false,
   vpnLoading: false,
   vpnError: false,
 }));
 vi.mock("@/auth", () => ({ useAuth: () => ({ isAuthenticated: true, user: { sub: mocks.user } }) }));
 vi.mock("@/generated/edge-administration/api", () => ({ client: { GET: mocks.get } }));
+vi.mock("@/features/PlatformFunctions/platformFunctionsApi", () => ({ useNetworkScanEnabled: () => mocks.networkScanEnabled }));
 vi.mock("@/generated/edge-administration/hooks/endpoint_types/useGetEndpointTypes", () => ({ default: () => ({ data: mocks.endpointTypes }) }));
 vi.mock("@/features/Devices/Network/smart_ems/services/smartems/hooks", () => ({
   useGetUserVpnConnectionStatus: () => ({ user: { vpnConnected: mocks.vpnConnected }, isLoading: mocks.vpnLoading, isError: mocks.vpnError }),
@@ -30,8 +32,8 @@ vi.mock("./GatewayVpnShortcut", () => ({ GatewayVpnShortcut: ({ deviceId, tableC
   ? <><td>Not connected</td><td>—</td><td><span>Gateway shortcut: {deviceId}</span></td></>
   : <span>Gateway shortcut: {deviceId}</span> }));
 vi.mock("@/features/Devices/Network/smart_ems/layouts/VpnShortcut", () => ({
-  SmartEmsVpnShortcut: ({ endpointPhysicalIp, vpnContainerName, status, showConnectionDetails, tableCells }: { endpointPhysicalIp: string; vpnContainerName: string; status: string; showConnectionDetails: boolean; tableCells?: boolean }) => tableCells
-    ? <><td><span data-testid={`vpn-shortcut-${endpointPhysicalIp}`} data-row-details={showConnectionDetails}>{`${vpnContainerName}:${status}`}</span></td><td>—</td><td><button>Connect</button></td></>
+  SmartEmsVpnShortcut: ({ endpointPhysicalIp, vpnContainerName, status, showConnectionDetails, tableCells, networkScanEnabled = true }: { endpointPhysicalIp: string; vpnContainerName: string; status: string; showConnectionDetails: boolean; tableCells?: boolean; networkScanEnabled?: boolean }) => tableCells
+    ? <><td><span data-testid={`vpn-shortcut-${endpointPhysicalIp}`} data-row-details={showConnectionDetails}>{`${vpnContainerName}:${status}`}</span></td><td>—</td><td><button aria-label={`Connect ${endpointPhysicalIp}`} disabled={networkScanEnabled && status !== "online"}>Connect</button></td></>
     : <span data-testid={`vpn-shortcut-${endpointPhysicalIp}`} data-row-details={showConnectionDetails}>{`${vpnContainerName}:${status}`}</span>,
 }));
 describe("VPN endpoint access", () => {
@@ -43,6 +45,7 @@ describe("VPN endpoint access", () => {
     mocks.user = "user-a";
     mocks.endpointTypes = [];
     mocks.smartEmsAuthenticated = true;
+    mocks.networkScanEnabled = true;
     mocks.vpnConnected = false;
     mocks.vpnLoading = false;
     mocks.vpnError = false;
@@ -129,6 +132,7 @@ describe("VPN endpoint access", () => {
     expect(within(gateway).getByText("Gateway shortcut: device-a")).toBeInTheDocument();
     expect(within(gateway).queryByText("Bulk VPN: device-a")).not.toBeInTheDocument();
     expect(within(endpoints).getByText("Bulk VPN: device-a")).toBeInTheDocument();
+    expect(screen.getByTestId("vpn-bulk-action-alignment")).toHaveClass("mr-3");
     expect(within(endpoints).getByText("10.0.0.1")).toBeInTheDocument();
   });
 
@@ -140,17 +144,19 @@ describe("VPN endpoint access", () => {
     const endpoints = screen.getByRole("region", { name: "Endpoints" });
     expect(within(device).getByRole("table")).toBeInTheDocument();
     expect(within(device).getByRole("columnheader", { name: "Device" })).toBeInTheDocument();
+    expect(within(device).getByRole("columnheader", { name: "Online status" })).toBeInTheDocument();
     expect(within(device).getByTestId("edge-gateway-row")).toBeInTheDocument();
     expect(within(device).queryByTestId("vpn-shortcut-10.0.0.1")).not.toBeInTheDocument();
     expect(within(endpoints).getByRole("table")).toBeInTheDocument();
     expect(within(endpoints).getByRole("columnheader", { name: "Endpoints" })).toBeInTheDocument();
+    expect(within(endpoints).getByRole("columnheader", { name: "Online status" })).toBeInTheDocument();
     expect(within(endpoints).getByTestId("vpn-shortcut-10.0.0.1")).toBeInTheDocument();
     const tables = screen.getAllByRole("table");
     expect(tables).toHaveLength(2);
     expect(tables[0]).toHaveClass("table-fixed");
     expect(tables[1]).toHaveClass("table-fixed");
     const widths = (table: HTMLElement) => Array.from(table.querySelectorAll("col"), (column) => (column as HTMLTableColElement).style.width);
-    expect(widths(tables[0])).toEqual(["34%", "20%", "24%", "22%"]);
+    expect(widths(tables[0])).toEqual(["32%", "12%", "18%", "21%", "17%"]);
     expect(widths(tables[1])).toEqual(widths(tables[0]));
   });
 
@@ -160,7 +166,36 @@ describe("VPN endpoint access", () => {
     expect(screen.getByText("0 of 63 SEMS endpoint device slots used")).toBeInTheDocument();
   });
 
-  it("shows status icons left of endpoint names without visible status words", async () => {
+  it("hides online-status columns when Network Scan is disabled but keeps offline Connect available", async () => {
+    mocks.networkScanEnabled = false;
+    mocks.vpnConnected = true;
+    mocks.get.mockResolvedValue({ data: { endpoints: [
+      { ip: "10.0.0.1", status: "offline", source: "configured", endpoint_id: "one" },
+    ] } });
+    render(tree());
+    await flush();
+
+    const tables = screen.getAllByRole("table");
+    expect(tables).toHaveLength(2);
+    for (const table of tables) {
+      expect(within(table).queryByRole("columnheader", { name: "Online status" })).not.toBeInTheDocument();
+    }
+    expect(within(screen.getByTestId("edge-gateway-row")).getAllByRole("cell")).toHaveLength(4);
+    expect(within(screen.getAllByRole("row").find((row) => row.textContent?.includes("device-a:offline"))!).getByRole("button", { name: "Connect 10.0.0.1" })).toBeEnabled();
+  });
+
+  it.each(["online", "offline"] as const)("shows the scanned Edge Gateway %s status in the Device table", async (status) => {
+    mocks.get.mockResolvedValue({ data: { endpoints: [
+      { ip: "192.168.0.185", type_label: "Edge Gateway", status, source: "configured", endpoint_id: "edge-gateway" },
+    ] } });
+    render(tree());
+    await flush();
+
+    const gateway = screen.getByTestId("edge-gateway-row");
+    expect(within(gateway).getByText(status === "online" ? "Online" : "Offline")).toBeInTheDocument();
+  });
+
+  it("shows text-only Online/Offline labels in the online-status column", async () => {
     mocks.get.mockResolvedValue({ data: { endpoints: [
       { ip: "10.0.0.1", status: "online", source: "configured", endpoint_id: "one" },
       { ip: "10.0.0.2", status: "offline", source: "configured", endpoint_id: "two" },
@@ -169,19 +204,17 @@ describe("VPN endpoint access", () => {
     render(tree());
     await flush();
     const endpoints = screen.getByRole("region", { name: "Endpoints" });
-    expect(within(endpoints).queryByText("Online")).not.toBeInTheDocument();
-    expect(within(endpoints).queryByText("Offline")).not.toBeInTheDocument();
-    expect(within(endpoints).queryByText("Unknown")).not.toBeInTheDocument();
-
-    const onlineIcon = within(endpoints).getByRole("button", { name: "Connection status: Online" });
-    const offlineIcon = within(endpoints).getByRole("button", { name: "Connection status: Offline" });
-    const unknownIcon = within(endpoints).getByRole("button", { name: "Connection status: Unknown" });
-    expect(onlineIcon).toBeInTheDocument();
-    expect(offlineIcon).toBeInTheDocument();
-    expect(unknownIcon).toBeInTheDocument();
-    const onlineRow = onlineIcon.closest("tr");
-    const onlineName = within(onlineRow!).getByText("Unidentified");
-    expect(onlineIcon.compareDocumentPosition(onlineName) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(endpoints).getByText("Online")).toBeInTheDocument();
+    expect(within(endpoints).getByText("Offline")).toBeInTheDocument();
+    expect(within(endpoints).getByText("Unknown")).toBeInTheDocument();
+    expect(within(endpoints).queryByRole("button", { name: "Connection status: Online" })).not.toBeInTheDocument();
+    expect(within(endpoints).queryByRole("button", { name: "Connection status: Offline" })).not.toBeInTheDocument();
+    expect(within(endpoints).queryByRole("button", { name: "Connection status: Unknown" })).not.toBeInTheDocument();
+    const onlineRow = within(endpoints).getByText("Online").closest("tr");
+    const onlineCells = within(onlineRow!).getAllByRole("cell");
+    expect(onlineCells).toHaveLength(5);
+    expect(onlineCells[0]).toHaveTextContent("Unidentified");
+    expect(onlineCells[1]).toHaveTextContent("Online");
   });
 
   it.each([

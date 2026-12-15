@@ -50,11 +50,24 @@ describe("VPN bulk action", () => {
     mocks.connections = [{ id: 11, endpointDevice: { id: 1 } }];
     render(<VpnBulkAction deviceId="gateway" endpoints={endpoints} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Connect all endpoints" }));
+    const connectAllButton = screen.getByRole("button", { name: "Connect all" });
+    expect(connectAllButton).toHaveClass("w-40", "justify-center");
+    fireEvent.click(connectAllButton);
     await waitFor(() => expect(mocks.invalidate).toHaveBeenCalled());
     expect(mocks.connect).toHaveBeenCalledTimes(1);
     expect(mocks.connect).toHaveBeenCalledWith(2);
     expect(mocks.disconnect).not.toHaveBeenCalled();
+  });
+
+  it("includes offline endpoints when Network Scan is disabled", async () => {
+    const offlineEndpoints = endpoints.map((endpoint) => ({ ...endpoint, status: "offline" }));
+    render(<VpnBulkAction deviceId="gateway" endpoints={offlineEndpoints} networkScanEnabled={false} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Connect all" }));
+    await waitFor(() => expect(mocks.invalidate).toHaveBeenCalled());
+    expect(mocks.connect).toHaveBeenCalledTimes(2);
+    expect(mocks.connect).toHaveBeenCalledWith(1);
+    expect(mocks.connect).toHaveBeenCalledWith(2);
   });
 
   it("disconnects only connections belonging to this container, including offline endpoints", async () => {
@@ -66,7 +79,7 @@ describe("VPN bulk action", () => {
     ];
     render(<VpnBulkAction deviceId="gateway" endpoints={[{ ...endpoints[0], status: "offline" }]} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Disconnect all endpoints" }));
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect all" }));
     await waitFor(() => expect(mocks.invalidate).toHaveBeenCalled());
     expect(mocks.disconnect.mock.calls).toEqual([[11], [12]]);
     expect(mocks.connect).not.toHaveBeenCalled();
@@ -76,7 +89,7 @@ describe("VPN bulk action", () => {
     mocks.connect.mockRejectedValueOnce(new Error("failed"));
     render(<VpnBulkAction deviceId="gateway" endpoints={endpoints} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Connect all endpoints" }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect all" }));
     await waitFor(() => expect(mocks.error).toHaveBeenCalledWith("Could not connect 1 endpoint(s)."));
     expect(mocks.connect).toHaveBeenCalledTimes(2);
     expect(mocks.invalidate).toHaveBeenCalled();
@@ -86,10 +99,10 @@ describe("VPN bulk action", () => {
   it("disables connect when the workstation VPN or endpoint list is unavailable", () => {
     mocks.vpnConnected = false;
     const { rerender } = render(<VpnBulkAction deviceId="gateway" endpoints={endpoints} />);
-    expect(screen.getByRole("button", { name: "Connect all endpoints" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Connect all" })).toBeDisabled();
     mocks.vpnConnected = true;
     rerender(<VpnBulkAction deviceId="gateway" endpoints={endpoints} disabled />);
-    expect(screen.getByRole("button", { name: "Connect all endpoints" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Connect all" })).toBeDisabled();
   });
 
   it("shows Please wait while another VPN action holds the shared lock", () => {

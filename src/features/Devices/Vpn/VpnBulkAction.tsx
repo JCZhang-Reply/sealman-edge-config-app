@@ -14,7 +14,7 @@ import {
 } from "@/features/Devices/Network/smart_ems/services/smartems/hooks";
 import { useVPNConnectionLock } from "@/features/Devices/Network/smart_ems/stores";
 
-export function VpnBulkAction({ deviceId, endpoints, disabled: endpointsUnavailable = false }: { deviceId: string; endpoints: MappedEndpoint[]; disabled?: boolean }) {
+export function VpnBulkAction({ deviceId, endpoints, disabled: endpointsUnavailable = false, networkScanEnabled = true }: { deviceId: string; endpoints: MappedEndpoint[]; disabled?: boolean; networkScanEnabled?: boolean }) {
   const serial = useGetVpnContainerClientBySerialNumber(deviceId);
   const name = useGetVpnContainerClientByName(deviceId);
   const container = serial.vpnContainerClient ?? name.vpnContainerClient;
@@ -29,7 +29,7 @@ export function VpnBulkAction({ deviceId, endpoints, disabled: endpointsUnavaila
   const deviceIds = new Set(devices.map((device) => device.id));
   const connected = connections.filter((connection) => connection.endpointDevice && deviceIds.has(connection.endpointDevice.id));
   const connectable = devices.filter((device) =>
-    endpoints.some((endpoint) => endpoint.ip === device.physicalIp && endpoint.status === "online") &&
+    endpoints.some((endpoint) => endpoint.ip === device.physicalIp && (!networkScanEnabled || endpoint.status === "online")) &&
     !connected.some((connection) => connection.endpointDevice.id === device.id) &&
     !isWaiting(new Date(device.createdAt), new Date(container!.seenAt)),
   );
@@ -63,9 +63,9 @@ export function VpnBulkAction({ deviceId, endpoints, disabled: endpointsUnavaila
   };
 
   return (
-    <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => void run()}>
+    <Button type="button" variant="outline" size="sm" className="w-40 justify-center" disabled={disabled} onClick={() => void run()}>
       {locked ? <WaterLoader /> : shouldConnect ? <Link2 /> : <Link2Off />}
-      {locked ? "Please wait" : shouldConnect || connected.length === 0 ? "Connect all endpoints" : "Disconnect all endpoints"}
+      {locked ? "Please wait" : shouldConnect || connected.length === 0 ? "Connect all" : "Disconnect all"}
     </Button>
   );
 }

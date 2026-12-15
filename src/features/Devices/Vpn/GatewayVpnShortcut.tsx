@@ -60,7 +60,7 @@ export function GatewayVpnShortcut({ deviceId, tableCells = false }: { deviceId:
     </div>
   ) : <span className="text-muted-foreground">—</span>;
   const action = (
-    <Button type="button" size="sm" variant="outline" disabled={actionDisabled} title={disabledReason} aria-label={actionDisabled ? (loading || locked ? "Gateway VPN action pending" : "Gateway VPN action unavailable") : label} onClick={() => {
+    <Button type="button" size="sm" variant="outline" className="w-40 justify-center" disabled={actionDisabled} title={disabledReason} aria-label={actionDisabled ? (loading || locked ? "Gateway VPN action pending" : "Gateway VPN action unavailable") : label} onClick={() => {
         if (connection) void disconnectFromVpn(connection.id);
         else if (container) void connectToVpn(container.id);
       }}>

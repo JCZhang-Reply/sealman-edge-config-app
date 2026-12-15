@@ -166,6 +166,13 @@ describe("SmartEmsVpnShortcut status text", () => {
     expect(screen.queryByRole("button", { name: "Connect to VPN" })).not.toBeInTheDocument();
   });
 
+  it("allows Connect for an offline endpoint when Network Scan is disabled", () => {
+    render(<SmartEmsVpnShortcut endpointPhysicalIp="10.0.0.1" vpnContainerName="gateway-1" status="offline" networkScanEnabled={false} showConnectionDetails tableCells />);
+
+    expect(screen.getByRole("button", { name: "Connect" })).toBeEnabled();
+    expect(screen.getByText("Not connected")).toBeInTheDocument();
+  });
+
   it("shows Please wait on the offline endpoint Connect action while the shared lock is held", () => {
     useVPNConnectionLock.getState().setIsConnectingOrDisconnecting(true);
     render(<SmartEmsVpnShortcut endpointPhysicalIp="10.0.0.1" vpnContainerName="gateway-1" status="offline" showConnectionDetails tableCells />);

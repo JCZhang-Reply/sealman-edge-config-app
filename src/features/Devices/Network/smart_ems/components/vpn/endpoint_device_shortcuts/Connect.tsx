@@ -22,6 +22,7 @@ export function Connect({endpointDeviceId, compact = true, disabled = false, dis
         type="button"
         variant="outline"
         size="sm"
+        className="w-40 justify-center"
         aria-label="Connect"
         title={disabledReason}
         disabled={isWaiting || disabled}

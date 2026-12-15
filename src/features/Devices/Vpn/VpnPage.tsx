@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Monitor, Router, Server, ShieldCheck } from "lucide-react";
 import { WaterLoader } from "@/components/ui/water-loader";
-import EndpointStatus from "@/features/Devices/Network/components/status/EndpointStatus";
 import { client } from "@/generated/edge-administration/api";
 import useGetEndpointTypes from "@/generated/edge-administration/hooks/endpoint_types/useGetEndpointTypes";
 import type { MappedEndpoint } from "@/generated/edge-administration/hooks/network/usePostNetworkOverview";
@@ -16,6 +15,7 @@ import { SmartEmsVpnShortcut } from "@/features/Devices/Network/smart_ems/layout
 import { useAuth } from "@/auth";
 import { isForbidden } from "@/lib/errors";
 import { ErrorState } from "@/components/ui/page-state";
+import { useNetworkScanEnabled } from "@/features/PlatformFunctions/platformFunctionsApi";
 import { VpnBulkAction } from "./VpnBulkAction";
 import { GatewayVpnShortcut } from "./GatewayVpnShortcut";
 
@@ -28,6 +28,9 @@ export default function VpnPage({ deviceId }: { deviceId: string }) {
 
 function VpnContent({ deviceId, identity }: { deviceId: string; identity: string }) {
   const { data: endpointTypes } = useGetEndpointTypes();
+  const networkScanEnabled = useNetworkScanEnabled();
+  const showOnlineStatusColumn = networkScanEnabled !== false;
+  const tableColumnCount = showOnlineStatusColumn ? 5 : 4;
   const smartEmsAuth = useIsUserAuthenticated();
   const vpnStatus = useGetUserVpnConnectionStatus();
   const { user } = vpnStatus;
@@ -49,6 +52,18 @@ function VpnContent({ deviceId, identity }: { deviceId: string; identity: string
 
   // Only endpoints that actually carry an IP address can be reached through a VPN.
   const endpoints = (data ?? []).filter((endpoint: MappedEndpoint) => Boolean(endpoint.ip));
+  const endpointRows = endpoints.map((endpoint) => {
+    const mapping = endpointTypes?.find((type) => type.type_id === endpoint.type_id)?.mapping;
+    const nameKey = roleFieldKey(mapping, "name");
+    const nameValue = nameKey ? endpoint.endpoint_data?.[nameKey]?.value : undefined;
+    const title = endpointTitle({ typeLabel: endpoint.type_label, name: nameValue });
+    const endpointStatus: "online" | "offline" | "unknown" = endpoint.status === "online" || endpoint.status === "offline" ? endpoint.status : "unknown";
+
+    return { endpoint, nameValue, title, endpointStatus };
+  });
+  const edgeGatewayStatus = isError ? undefined : endpointRows.find(({ endpoint, title }) =>
+    title.trim().toLocaleLowerCase() === "edge gateway" || endpoint.type_label?.trim().toLocaleLowerCase() === "edge gateway",
+  )?.endpointStatus;
   const serialContainer = useGetVpnContainerClientBySerialNumber(deviceId);
   const namedContainer = useGetVpnContainerClientByName(deviceId);
   const vpnContainer = serialContainer.vpnContainerClient ?? namedContainer.vpnContainerClient;
@@ -114,8 +129,8 @@ function VpnContent({ deviceId, identity }: { deviceId: string; identity: string
         <h2 id="vpn-device-heading" className="text-sm font-semibold">Device</h2>
         <div className="overflow-x-auto rounded-md border bg-background">
           <table className="w-full min-w-170 table-fixed border-collapse text-left text-xs">
-            <VpnTableColumns />
-            <VpnTableHeader />
+            <VpnTableColumns showOnlineStatus={showOnlineStatusColumn} />
+            <VpnTableHeader showOnlineStatus={showOnlineStatusColumn} />
             <tbody className="divide-y">
               <tr aria-label="Edge gateway" data-testid="edge-gateway-row" className="align-middle">
                 <td className="px-3 py-2">
@@ -127,6 +142,7 @@ function VpnContent({ deviceId, identity }: { deviceId: string; identity: string
                     </div>
                   </div>
                 </td>
+                {showOnlineStatusColumn && <td className="px-3 py-2"><EndpointOnlineStatus status={edgeGatewayStatus ?? "unknown"} /></td>}
                 <GatewayVpnShortcut deviceId={deviceId} tableCells />
               </tr>
             </tbody>
@@ -140,40 +156,36 @@ function VpnContent({ deviceId, identity }: { deviceId: string; identity: string
             <h2 id="vpn-endpoints-heading" className="text-sm font-semibold">Endpoints</h2>
             {endpointSlotUsage && <p className="text-xs text-muted-foreground">{endpointSlotUsage}</p>}
           </div>
-          <VpnBulkAction deviceId={deviceId} endpoints={isError ? [] : endpoints} disabled={isLoading || isError} />
+          <div data-testid="vpn-bulk-action-alignment" className="mr-3 shrink-0">
+            <VpnBulkAction deviceId={deviceId} endpoints={isError ? [] : endpoints} disabled={isLoading || isError} networkScanEnabled={showOnlineStatusColumn} />
+          </div>
         </div>
         <div className="overflow-x-auto rounded-md border bg-background">
           <table className="w-full min-w-170 table-fixed border-collapse text-left text-xs">
-            <VpnTableColumns />
-            <VpnTableHeader firstColumnLabel="Endpoints" />
+            <VpnTableColumns showOnlineStatus={showOnlineStatusColumn} />
+            <VpnTableHeader firstColumnLabel="Endpoints" showOnlineStatus={showOnlineStatusColumn} />
             <tbody className="divide-y">
               {isError ? (
-                <tr><td colSpan={4} className="p-3"><ErrorState title={isForbidden(error) ? "Not permitted" : "Failed to load endpoints"} onRetry={() => { void refetch(); }} /></td></tr>
+                <tr><td colSpan={tableColumnCount} className="p-3"><ErrorState title={isForbidden(error) ? "Not permitted" : "Failed to load endpoints"} onRetry={() => { void refetch(); }} /></td></tr>
               ) : isLoading ? (
-                <tr><td colSpan={4} className="p-3 text-center text-muted-foreground"><span className="inline-flex items-center gap-2"><WaterLoader /> Loading endpoints...</span></td></tr>
+                <tr><td colSpan={tableColumnCount} className="p-3 text-center text-muted-foreground"><span className="inline-flex items-center gap-2"><WaterLoader /> Loading endpoints...</span></td></tr>
               ) : endpoints.length === 0 ? (
-                <tr><td colSpan={4} className="p-3 text-muted-foreground">No endpoints with an IP address available.</td></tr>
+                <tr><td colSpan={tableColumnCount} className="p-3 text-muted-foreground">No endpoints with an IP address available.</td></tr>
               ) : (
-                endpoints.map((endpoint: MappedEndpoint) => {
-                  const mapping = endpointTypes?.find((type) => type.type_id === endpoint.type_id)?.mapping;
-                  const nameKey = roleFieldKey(mapping, "name");
-                  const nameValue = nameKey ? endpoint.endpoint_data?.[nameKey]?.value : undefined;
-                  const title = endpointTitle({ typeLabel: endpoint.type_label, name: nameValue });
-                  const endpointStatus = endpoint.status === "online" || endpoint.status === "offline" ? endpoint.status : "unknown";
-
+                endpointRows.map(({ endpoint, nameValue, title, endpointStatus }) => {
                   return (
                     <tr key={endpoint.endpoint_id ?? endpoint.ip} className="align-middle">
                       <td className="px-3 py-2">
                         <div className="flex items-center gap-2">
                           <Server className="h-4 w-4 shrink-0 text-muted-foreground" />
-                          <EndpointStatus value={endpointStatus} />
                           <div className="min-w-0">
                             <p className="max-w-52 truncate font-medium">{title}</p>
                             {title !== endpoint.ip && <p className="text-[10px] text-muted-foreground">{endpoint.ip}</p>}
                           </div>
                         </div>
                       </td>
-                      <SmartEmsVpnShortcut endpointPhysicalIp={endpoint.ip ?? ""} endpointName={nameValue ? String(nameValue) : title} vpnContainerName={deviceId} status={endpointStatus} showConnectionDetails tableCells />
+                      {showOnlineStatusColumn && <td className="px-3 py-2"><EndpointOnlineStatus status={endpointStatus} /></td>}
+                      <SmartEmsVpnShortcut endpointPhysicalIp={endpoint.ip ?? ""} endpointName={nameValue ? String(nameValue) : title} vpnContainerName={deviceId} status={endpointStatus} networkScanEnabled={showOnlineStatusColumn} showConnectionDetails tableCells />
                     </tr>
                   );
                 })
@@ -186,26 +198,35 @@ function VpnContent({ deviceId, identity }: { deviceId: string; identity: string
   );
 }
 
-function VpnTableColumns() {
+function VpnTableColumns({ showOnlineStatus }: { showOnlineStatus: boolean }) {
   return (
     <colgroup>
-      <col style={{ width: "34%" }} />
-      <col style={{ width: "20%" }} />
-      <col style={{ width: "24%" }} />
-      <col style={{ width: "22%" }} />
+      <col style={{ width: showOnlineStatus ? "32%" : "38%" }} />
+      {showOnlineStatus && <col style={{ width: "12%" }} />}
+      <col style={{ width: showOnlineStatus ? "18%" : "22%" }} />
+      <col style={{ width: showOnlineStatus ? "21%" : "23%" }} />
+      <col style={{ width: showOnlineStatus ? "17%" : "17%" }} />
     </colgroup>
   );
 }
 
-function VpnTableHeader({ firstColumnLabel = "Device" }: { firstColumnLabel?: string }) {
+function VpnTableHeader({ firstColumnLabel = "Device", showOnlineStatus }: { firstColumnLabel?: string; showOnlineStatus: boolean }) {
   return (
     <thead className="bg-muted/50 text-[10px] uppercase text-muted-foreground">
       <tr>
         <th scope="col" className="px-3 py-2 font-medium">{firstColumnLabel}</th>
+        {showOnlineStatus && <th scope="col" className="px-3 py-2 font-medium">Online status</th>}
         <th scope="col" className="px-3 py-2 font-medium">VPN status</th>
         <th scope="col" className="px-3 py-2 font-medium">Virtual IP</th>
         <th scope="col" className="px-3 py-2 text-right font-medium">Action</th>
       </tr>
     </thead>
   );
+}
+
+function EndpointOnlineStatus({ status }: { status: "online" | "offline" | "unknown" }) {
+  const label = status === "online" ? "Online" : status === "offline" ? "Offline" : "Unknown";
+  const labelClass = status === "online" ? "text-green-700" : status === "offline" ? "text-red-600" : "text-orange-600";
+
+  return <span className={`text-xs ${labelClass}`}>{label}</span>;
 }

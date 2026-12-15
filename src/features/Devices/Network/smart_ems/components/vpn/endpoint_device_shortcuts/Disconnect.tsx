@@ -21,6 +21,7 @@ export function Disconnect({ connectionId, compact = true, disabled = false }: p
         type="button"
         variant="outline"
         size="sm"
+        className="w-40 justify-center"
         aria-label="Disconnect"
         disabled={isWaiting || disabled}
         onClick={() => disconnectFromVpn(connectionId)}

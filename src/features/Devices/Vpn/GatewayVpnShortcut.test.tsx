@@ -75,6 +75,7 @@ describe("GatewayVpnShortcut", () => {
     expect(within(row).getByText("Connected").querySelector("span")).toHaveClass("bg-green-600");
     expect(within(row).getByText("10.8.0.5")).toBeInTheDocument();
     expect(within(row).getByRole("button", { name: "Disconnect edge gateway from VPN" })).toBeEnabled();
+    expect(within(row).getByRole("button", { name: "Disconnect edge gateway from VPN" })).toHaveClass("w-40", "justify-center");
   });
 
   it("uses plain muted text for the disconnected gateway table state", () => {
