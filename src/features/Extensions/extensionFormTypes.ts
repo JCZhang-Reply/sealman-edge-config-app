@@ -84,6 +84,10 @@ export interface ExtensionFormDraft {
   routes: RouteDraft[];
   /** Panels the extension places in the app; they need an upstream of type ui. */
   panels: UiContributionDraft[];
+  /** Core permissions the extension holds when it calls core with its internal key.
+   * Undefined means "not set": the field is then left out of the request, so the API keeps
+   * the stored list. An empty list removes all permissions. */
+  core_permissions?: string[];
 }
 
 export function emptyUpstream(): UpstreamDraft {
@@ -229,6 +233,7 @@ export function draftFromRegistration(reg: ExtensionRegistration): ExtensionForm
     actions: (reg.actions ?? []).map((a) => ({ id: newId(), name: a.name, description: a.description ?? "" })),
     routes: (reg.routes ?? []).map(routeToDraft),
     panels: panelsToDrafts(reg.ui),
+    ...(reg.core_permissions ? { core_permissions: [...reg.core_permissions] } : {}),
   };
 }
 
@@ -467,6 +472,7 @@ export function draftToRegistration(draft: ExtensionFormDraft): DraftConversionR
       actions,
       routes,
       ...(ui ? { ui } : {}),
+      ...(draft.core_permissions ? { core_permissions: draft.core_permissions } : {}),
     },
   };
 }

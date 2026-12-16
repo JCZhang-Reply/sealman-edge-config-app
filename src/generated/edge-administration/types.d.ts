@@ -1640,6 +1640,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/extensions/core-permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the core permissions a manifest may declare
+         * @description The core permissions that `core_permissions` of a manifest may contain in this installation: the permission catalog, limited by EXTENSIONS_GRANTABLE_PERMISSIONS.
+         */
+        get: operations["list_grantable_core_permissions_extensions_core_permissions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/extensions/ui": {
         parameters: {
             query?: never;
@@ -2707,6 +2727,8 @@ export interface components {
             /** Routes */
             routes: components["schemas"]["RouteDetail"][];
             ui?: components["schemas"]["ExtensionUi"] | null;
+            /** Core Permissions */
+            core_permissions?: string[];
             /**
              * Enabled
              * @default false
@@ -2716,6 +2738,13 @@ export interface components {
             readonly internal_key_created_at?: string | null;
             /** Internal Key Rotated At */
             readonly internal_key_rotated_at?: string | null;
+        };
+        /** GrantableCorePermission */
+        GrantableCorePermission: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
         };
         /** ExtensionHealthCheckResult */
         ExtensionHealthCheckResult: {
@@ -2749,6 +2778,8 @@ export interface components {
             /** Routes */
             routes: components["schemas"]["RouteSpec"][];
             ui?: components["schemas"]["ExtensionUi"] | null;
+            /** Core Permissions */
+            core_permissions?: string[];
         };
         /**
          * ExtensionUi
@@ -4771,6 +4802,8 @@ export interface components {
             /** Routes */
             routes: components["schemas"]["RouteDetail"][];
             ui?: components["schemas"]["ExtensionUi"] | null;
+            /** Core Permissions */
+            core_permissions?: string[];
             /**
              * Enabled
              * @default false
@@ -9167,6 +9200,26 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    list_grantable_core_permissions_extensions_core_permissions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrantableCorePermission"][];
                 };
             };
         };

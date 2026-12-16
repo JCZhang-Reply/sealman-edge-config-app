@@ -3,6 +3,7 @@ import type { components } from "@/generated/edge-administration/types";
 export type ExtensionDetail = components["schemas"]["ExtensionDetail"];
 export type ExtensionRegistration = components["schemas"]["ExtensionRegistration"];
 export type ExtensionUi = components["schemas"]["ExtensionUi"];
+export type GrantableCorePermission = components["schemas"]["GrantableCorePermission"];
 export type HttpUpstreamSpec = components["schemas"]["HttpUpstreamSpec"];
 export type IotedgeUpstreamSpec = components["schemas"]["IotedgeUpstreamSpec"];
 export type UiUpstreamSpec = components["schemas"]["UiUpstreamSpec"];

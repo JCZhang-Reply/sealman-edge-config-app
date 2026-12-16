@@ -219,6 +219,14 @@ function ExtensionDetailContent({ canRegister, canDeregister }: { canRegister: b
           <dt className="text-muted-foreground">Internal key last rotated</dt>
           <dd>{extension.internal_key_rotated_at ? <time dateTime={extension.internal_key_rotated_at}>{new Date(extension.internal_key_rotated_at).toLocaleString()}</time> : "Never rotated"}</dd>
         </div>
+        <div className="sm:col-span-2">
+          <dt className="text-muted-foreground">Core permissions (with the internal key)</dt>
+          <dd>
+            {extension.core_permissions?.length
+              ? <span className="font-mono text-xs">{extension.core_permissions.join(", ")}</span>
+              : "None"}
+          </dd>
+        </div>
       </dl>
 
       <div className="space-y-2">

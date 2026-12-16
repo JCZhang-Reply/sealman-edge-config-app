@@ -56,6 +56,23 @@ describe("extension manifest form contract", () => {
     expect(toAuthorManifest(reg).ui).toEqual(reg.ui);
   });
 
+  it("keeps core_permissions through the edit form round trip and the export", () => {
+    const reg = { ...validRegistration(), core_permissions: ["device.read", "device.endpoint.read"] };
+    const back = draftToRegistration(draftFromRegistration(reg)).registration;
+    expect(back?.core_permissions).toEqual(reg.core_permissions);
+    expect(toAuthorManifest(reg).core_permissions).toEqual(reg.core_permissions);
+  });
+
+  it("tells an empty core_permissions list apart from a manifest without the field", () => {
+    // An empty list removes the permissions. Without the field the API keeps the stored list,
+    // and an API that does not know the field refuses a body that has it.
+    const base = validRegistration();
+    const emptied = draftToRegistration(draftFromRegistration({ ...base, core_permissions: [] })).registration;
+    expect(emptied?.core_permissions).toEqual([]);
+    const absent = draftToRegistration(draftFromRegistration(base)).registration;
+    expect(absent && "core_permissions" in absent).toBe(false);
+  });
+
   it("fills backend defaults for fields a pasted manifest leaves out", () => {
     const pasted = {
       name: "catalog",
