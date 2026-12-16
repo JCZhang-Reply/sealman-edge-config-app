@@ -1,7 +1,14 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import Badge from "../../components/Typography/Badge";
 import { useNavigate, useParams } from "react-router-dom";
-import { ChevronDownIcon, ChevronRightIcon, CpuChipIcon } from "@heroicons/react/24/outline";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ChevronUpDownIcon,
+  CpuChipIcon,
+} from "@heroicons/react/24/outline";
 import {
   Table,
   TableBody,
@@ -20,6 +27,7 @@ import {
   Updater,
   ColumnFiltersState,
   ColumnDef,
+  SortingState,
 } from "@tanstack/react-table";
 import { DeviceData } from "../../api/edgeConfig/edgeConfigApiHooks";
 import { DeviceOnlineFilterStatus } from "./DevicesHeader";
@@ -53,6 +61,9 @@ const columnHelper = createColumnHelper<DeviceDataDisplay>();
 
 // ids of the per-field metadata columns are "meta:<field key>"
 const METADATA_COLUMN_PREFIX = "meta:";
+
+const SORTABLE_METADATA_FIELDS = new Set(["city", "countrycode"]);
+const isSortableMetadataField = (key: string) => SORTABLE_METADATA_FIELDS.has(key.replace(/_/g, "").toLowerCase());
 
 const baseColumns: ColumnDef<DeviceDataDisplay, any>[] = [
   columnHelper.accessor("onlineStatusEdge", {
@@ -135,9 +146,13 @@ export default function DeviceList() {
   // is scoped separately, below, to every metadata key a device has (see metadataSearchIndexColumn).
   const columns = useMemo<ColumnDef<DeviceDataDisplay, any>[]>(() => {
     const metadataColumns = metadataFields.map(([key, field]) =>
-      columnHelper.accessor((row) => formatMetadataValue(row.deviceMetadata[key]?.value, field), {
+      columnHelper.accessor((row) => formatMetadataValue(row.deviceMetadata[key]?.value, field) || undefined, {
         id: `meta:${key}`,
         header: () => field.label,
+        enableSorting: isSortableMetadataField(key),
+        sortingFn: "alphanumeric",
+        // devices without a value stay at the bottom in both directions
+        sortUndefined: "last",
       }),
     );
     // Hidden column whose value is every metadata value a device has, joined into one search
@@ -163,19 +178,25 @@ export default function DeviceList() {
     return visibility;
   }, [metadataFields]);
 
+  const [sorting, setSorting] = useState<SortingState>([]);
+
   const table = useReactTable({
     data: tableData,
     columns,
     state: {
+      sorting,
       columnFilters,
       globalFilter: search.active ? "" : globalFilter.trim(),
       columnVisibility,
     },
     defaultColumn: {
+      enableSorting: false,
       size: 200,
       minSize: 50,
       maxSize: 500,
     },
+    onSortingChange: setSorting,
+    enableMultiSort: false,
     onColumnFiltersChange: setColumnFilters,
     onGlobalFilterChange: setGlobalFilter,
     getCoreRowModel: getCoreRowModel(),
@@ -270,7 +291,8 @@ function DeviceTable({ table, search, deletableDevices }: DeviceListProps & { se
   const resultIds = table.getRowModel().rows
     .map((row) => row.original.deviceId)
     .filter((id) => (search.matchesByDevice.get(id)?.length ?? 0) > 0);
-  const resultSignature = resultIds.join("|");
+  // Order-independent, so that sorting the table is not read as a new search result.
+  const resultSignature = [...resultIds].sort().join("|");
   useEffect(() => {
     if (search.active && !search.isFetching) setExpandedIds(new Set(resultIds));
     else if (!search.active) setExpandedIds(new Set());
@@ -289,14 +311,34 @@ function DeviceTable({ table, search, deletableDevices }: DeviceListProps & { se
         <TableHeader className="bg-slate-50">
           {table.getHeaderGroups().map((headerGroup) => (
             <TableRow key={headerGroup.id} className="hover:bg-transparent">
-              {headerGroup.headers.map((header) => (
+              {headerGroup.headers.map((header) => {
+                const sortDirection = header.column.getIsSorted();
+                return (
                 <TableHead
                   key={header.id}
+                  aria-sort={sortDirection === "asc" ? "ascending" : sortDirection === "desc" ? "descending" : undefined}
                   className="h-10 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
                 >
                   {header.isPlaceholder ? null : (
                     <span className="inline-flex items-center gap-1">
-                      {flexRender(header.column.columnDef.header, header.getContext())}
+                      {header.column.getCanSort() ? (
+                        <button
+                          type="button"
+                          onClick={header.column.getToggleSortingHandler()}
+                          className="inline-flex items-center gap-1 uppercase hover:text-foreground"
+                        >
+                          {flexRender(header.column.columnDef.header, header.getContext())}
+                          {sortDirection === "asc" ? (
+                            <ArrowUpIcon className="h-3.5 w-3.5 text-blue-600" />
+                          ) : sortDirection === "desc" ? (
+                            <ArrowDownIcon className="h-3.5 w-3.5 text-blue-600" />
+                          ) : (
+                            <ChevronUpDownIcon className="h-3.5 w-3.5 text-slate-400" />
+                          )}
+                        </button>
+                      ) : (
+                        flexRender(header.column.columnDef.header, header.getContext())
+                      )}
                       {header.column.id.startsWith(METADATA_COLUMN_PREFIX) && (
                         <ColumnValueFilter
                           field={header.column.id.slice(METADATA_COLUMN_PREFIX.length)}
@@ -306,7 +348,8 @@ function DeviceTable({ table, search, deletableDevices }: DeviceListProps & { se
                     </span>
                   )}
                 </TableHead>
-              ))}
+                );
+              })}
               <TableHead className="w-28" />
             </TableRow>
           ))}
