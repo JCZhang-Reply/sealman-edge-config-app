@@ -21,6 +21,7 @@ export const PERMISSION_KEYS = {
   DEVICE_METADATA_WRITE: "device.metadata.write",
   DEVICE_ENDPOINT_READ: "device.endpoint.read",
   DEVICE_ENDPOINT_WRITE: "device.endpoint.write",
+  DEVICE_VPN_CONNECT: "device.vpn.connect",
   MODULE_CONFIG_TEMPLATE_READ: "module_config.template.read",
   MODULE_CONFIG_TEMPLATE_WRITE: "module_config.template.write",
   EXTENSION_READ: "extension.read",
