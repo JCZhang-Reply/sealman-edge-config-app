@@ -60,7 +60,7 @@ describe("VPN bulk action", () => {
   });
 
   it("includes offline endpoints when Network Scan is disabled", async () => {
-    const offlineEndpoints = endpoints.map((endpoint) => ({ ...endpoint, status: "offline" }));
+    const offlineEndpoints: MappedEndpoint[] = endpoints.map((endpoint) => ({ ...endpoint, status: "offline" }));
     render(<VpnBulkAction deviceId="gateway" endpoints={offlineEndpoints} networkScanEnabled={false} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Connect all" }));
