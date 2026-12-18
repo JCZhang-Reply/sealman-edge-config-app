@@ -125,7 +125,7 @@ export default function DeviceDetail() {
                         title="Applications"
                         description="The deployment assigned to this device and the modules running on it. Select a module to configure it."
                       >
-                        <DeploymentInfo />
+                        <DeploymentInfo canEdit={canEdit} />
                         <ModuleList />
                       </DevicePanel>
                     }
