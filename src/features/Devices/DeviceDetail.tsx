@@ -27,6 +27,7 @@ import useGetDeviceMetadata from "@/generated/edge-administration/hooks/device_m
 import RoutedExtensionPanel from "@/features/Extensions/outlets/RoutedExtensionPanel";
 import { useNavContributions } from "@/features/Extensions/outlets/useNavContributions";
 import { useOutletUser } from "@/features/Extensions/outlets/useOutletUser";
+import ExtensionOutlet from "@/features/Extensions/outlets/ExtensionOutlet";
 
 function Panel({ children }: { children: ReactNode }) {
   return <div className="rounded-lg border bg-white p-4">{children}</div>;
@@ -100,17 +101,17 @@ export default function DeviceDetail() {
             <Route
               path=""
               element={
-                <DevicePanel
-                  title="Information"
-                  description="Hardware, firmware and the metadata stored for this device. Metadata is edited on the Assets tab."
-                >
+                <div className="space-y-4">
                   <DeviceInformation
                     data={device.data}
                     isPending={device.isPending}
                     isError={device.isError}
-                    error={device.error as any}
+                    error={device.error}
                   />
-                </DevicePanel>
+                  {device.data && !metadata.isLoading && (
+                    <ExtensionOutlet target="device" placement="section" context={tabContext} />
+                  )}
+                </div>
               }
             />
             <Route path="device-config/*" element={<DeviceConfig />} />
