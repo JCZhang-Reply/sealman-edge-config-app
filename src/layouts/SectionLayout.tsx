@@ -22,7 +22,6 @@ export default function SectionLayout({tabs }: {tabs: SectionTab[] }) {
           <NavLink
             key={tab.path}
             to={tab.path}
-            end
             className={({ isActive }) =>
               `group flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors ${
                 isActive ? "bg-blue-100 text-blue-700" : "text-gray-700 hover:bg-gray-100"
