@@ -10,7 +10,6 @@ const TABS = [
   { title: "VPN", path: "vpn" },
   { title: "WebVNC", path: "web-vnc" },
   { title: "WebFTP", path: "web-ftp" },
-  { title: "Connect Device", path: "connect-device" },
 ];
 
 export default function RemoteAccess() {
@@ -61,10 +60,6 @@ export default function RemoteAccess() {
             />
             <Route path="web-vnc" element={<SettingsPlaceholder title="WebVNC" description="Remote desktop access to the device in your browser." />} />
             <Route path="web-ftp" element={<SettingsPlaceholder title="WebFTP" description="Browse and transfer files on the device in your browser." />} />
-            <Route
-              path="connect-device"
-              element={<SettingsPlaceholder title="Connect Device" description="Connect directly to the device from your workstation." />}
-            />
             <Route path="*" element={<Navigate to={`${base}/vpn`} replace />} />
           </Routes>
         </div>
